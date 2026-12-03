@@ -175,10 +175,10 @@ test('Pedido de la ronda cancelado · a mitad: "Pedido A revisado" → "Pedido B
   assert.deepEqual(indicador(paso.estado), { n: 2, total: 2 });
 });
 
-test('Pedido de la ronda cancelado · Último pedido cancelado: solo "Pedido C cancelado" y "Revisión finalizada"', () => {
+test('Qué sigue después del aviso de pedido cancelado · Último pedido cancelado: "Pedido B revisado" sin "Continúa con", "Pedido C cancelado" y "Revisión finalizada"', () => {
   const s = revisionReducer(rev('revision-cancelado-ultimo'), { type: 'fijar', codigo: '0486600', cantidad: 5 });
   const paso = finalizar(s, sim('revision-cancelado-ultimo').canceladosRevision);
-  assert.deepEqual(avisos(paso), ['cancelado C']);
+  assert.deepEqual(avisos(paso), ['revisado B', 'cancelado C']);
   assert.equal(paso.siguiente, null);
 });
 

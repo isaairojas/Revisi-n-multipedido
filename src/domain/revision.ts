@@ -261,7 +261,8 @@ export function despuesDeCerrar(s: RevisionState, cerrado: PedidoRevision, cance
   const avisos: AvisoRevision[] = [];
   if (cerrado.estado === 'retirado') avisos.push({ tipo: 'retirado', pedido: cerrado });
   else if (cerrado.estado === 'negado') avisos.push({ tipo: 'negado', pedido: cerrado });
-  else if (ll.siguiente) avisos.push({ tipo: 'revisado', pedido: cerrado });
+  // Si después solo quedan cancelados, igual sale "Pedido <letra> revisado", sin "Continúa con" (Producto, 2026-12-03).
+  else if (ll.siguiente || ll.cancelados.length > 0) avisos.push({ tipo: 'revisado', pedido: cerrado });
   avisos.push(...ll.cancelados.map<AvisoRevision>((p) => ({ tipo: 'cancelado', pedido: p })));
   return { estado: ll.estado, avisos, siguiente: ll.siguiente };
 }

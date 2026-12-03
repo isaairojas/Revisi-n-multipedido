@@ -347,7 +347,7 @@ export type AvisoPaso = { tipo: 'embarcado'; pedido: PedidoFacturacion; embarque
 
 /**
  * - embarque-pedido · Paso al siguiente pedido del empaque de la ronda / Aviso de paso con la petición de traspaso:
- *   "Pedido <letra> embarcado" o "Petición <letra> embarcada" con "Continúa con…".
+ *   "Pedido <letra> embarcado" (también al embarcar la petición; Producto, 2026-12-03) con "Continúa con…".
  * - empacar-pedido · Pedido ya empacado en Exodus Sucursales al aceptar la tarea: "Pedido <letra> ya embarcado en Exodus
  *   Sucursales".
  * - empacar-pedido · Pedido de la ronda cancelado después de la revisión / Pedido retenido en la ronda: "Pedido <letra>
@@ -362,7 +362,7 @@ export function AvisoEmpaqueModal({ aviso, siguiente, onContinuar }: { aviso: Av
   switch (aviso.tipo) {
     case 'embarcado':
       return (
-        <AvisoRondaModal titulo={`${nombre} ${peticion ? 'embarcada' : 'embarcado'}`} siguiente={destino} onContinuar={onContinuar}>
+        <AvisoRondaModal titulo={`Pedido ${pedido.letra} embarcado`} siguiente={destino} onContinuar={onContinuar}>
           {peticion ? 'El traspaso de la petición' : 'El pedido'} <b>{pedido.id}</b> quedó en el embarque <b>{aviso.embarqueId}</b>.
         </AvisoRondaModal>
       );

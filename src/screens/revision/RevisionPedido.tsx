@@ -197,10 +197,12 @@ export function RevisionPedido() {
     if (simulacion.errorServidorRevision === pedido.id && fallaUnaVez(`revision-servidor-${pedido.id}`)) {
       sonar('error');
       setModal(null);
+      // Como hoy en la revisión de un pedido solo: alerta "Error" con el mensaje que responde el servidor (Producto,
+      // 2026-12-03). En la demo, el mensaje es un ejemplo.
       return mostrarToast({
         kind: 'error',
-        title: 'Error al finalizar la revisión',
-        message: `El servidor no pudo registrar la revisión del pedido ${pedido.id}. Intenta de nuevo.`,
+        title: 'Error',
+        message: `No fue posible finalizar la revisión del pedido ${pedido.id}.`,
       });
     }
     // SDD revisión · Pedido de la ronda finalizado en Exodus Sucursales: no se envía otra vez; "Tarea finalizada" y a
