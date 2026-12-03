@@ -93,7 +93,7 @@ export function FacturacionDivision() {
   const folios = facturacion.pedidos.map((p) => p.factura?.folio).filter((f): f is string => !!f);
 
   const imprimir = (mensajeOk: string) => {
-    const t = toastImpresion(simulacion, mensajeOk);
+    const t = toastImpresion(simulacion, mensajeOk, true);
     sonar(t.kind === 'success' ? 'ok' : 'error');
     mostrarToast(t);
   };

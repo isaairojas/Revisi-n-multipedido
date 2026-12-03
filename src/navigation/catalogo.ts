@@ -1447,7 +1447,7 @@ const CASOS_DIVISION: Caso[] = [
     semilla: 'division-facturacion',
     ruta: '/facturacion',
     pasos: [GENERA_FACTURAS],
-    esperado: 'Toast "Imprimiendo factura"; el desglose muestra TENF-1301, TENF-1302 y TENF-1303 y quedan "Reimprimir facturas" y "Continuar a embarque".',
+    esperado: 'Toast "Imprimiendo facturas"; el desglose muestra TENF-1301, TENF-1302 y TENF-1303 y quedan "Reimprimir facturas" y "Continuar a embarque".',
     propuesta: true,
   },
   {
@@ -1482,7 +1482,7 @@ const CASOS_DIVISION: Caso[] = [
     semilla: 'division-impresion-apagada',
     ruta: '/facturacion',
     pasos: ['La sucursal tiene apagada la impresión de la factura en la HH.', GENERA_FACTURAS],
-    esperado: 'Sin "Impresión · Copias". Se generan las tres facturas sin imprimir (toast "Factura generada") y solo queda "Continuar a embarque".',
+    esperado: 'Sin "Impresión · Copias". Se generan las tres facturas sin imprimir (toast "Facturas generadas") y solo queda "Continuar a embarque".',
     propuesta: true,
   },
   {

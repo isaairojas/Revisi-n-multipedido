@@ -105,7 +105,7 @@ export const TOAST_ERROR_FACTURA: Omit<ToastData, 'id'> = {
  * impresión apagada: los avisos de impresora no configurada o sin conexión salen como hoy; con la impresión apagada no
  * se manda nada a imprimir y solo se confirma que la factura se generó.
  */
-export function toastImpresion(sim: Simulacion, mensajeOk: string): Omit<ToastData, 'id'> {
+export function toastImpresion(sim: Simulacion, mensajeOk: string, varias = false): Omit<ToastData, 'id'> {
   if (sim.impresora === 'no-configurada') {
     return { kind: 'warning', title: 'Impresora no configurada', message: 'No podrás imprimir hasta que asignes una impresora a este proceso.' };
   }
@@ -116,8 +116,9 @@ export function toastImpresion(sim: Simulacion, mensajeOk: string): Omit<ToastDa
       message: 'No se pudo conectar con la impresora. Verifica que esté encendida y conectada a la red, e intenta de nuevo.',
     };
   }
-  if (!imprimeFactura(sim)) return { kind: 'success', title: 'Factura generada', message: mensajeOk };
-  return { kind: 'success', title: 'Imprimiendo factura', message: mensajeOk };
+  if (!imprimeFactura(sim)) return { kind: 'success', title: varias ? 'Facturas generadas' : 'Factura generada', message: mensajeOk };
+  // Pedido dividido: varias facturas, el aviso va en plural (Producto, 2026-12-03).
+  return { kind: 'success', title: varias ? 'Imprimiendo facturas' : 'Imprimiendo factura', message: mensajeOk };
 }
 
 export function FacturacionPedido() {
