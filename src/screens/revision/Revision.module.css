@@ -1,5 +1,5 @@
 /*
- * Revisión de pedido (propuesta sin spec). Medidas y colores de Figma "🔎 Revisión - Independiente" › Interfaz principal
+ * Revisión de pedido (SDD 2026-11-30-revision-multipedido-ronda). Medidas y colores de Figma "🔎 Revisión - Independiente" › Interfaz principal
  * revisión y de `AssortmentCheckScreen` (tema de exodus-gtm-pwa: primary #1B3892, chips amarillo/azul/verde).
  */
 .screen {
@@ -15,7 +15,7 @@
   width: 100%;
 }
 
-/* ---- Intent revisión · R6: indicador de la ronda (nuevo, sin nodo en Figma) ---- */
+/* ---- Indicador de la ronda (nuevo, sin nodo en Figma) ---- */
 .indicador {
   align-self: center;
   margin: 0;

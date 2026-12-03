@@ -4,7 +4,15 @@
  * Solo existe para que QA vea en la demo los escenarios que dependen del servidor (SDD
  * 2026-10-26-multipedido-surtido-listado, 2026-11-05-multipedido-surtido-listado-cierre y 2026-10-26-surtido-listado-imagen-familia).
  */
+import type { CausaEmpaque, SituacionEmpaque } from './facturacion';
+
 export type FallaBandera = 'conexion' | 'tiempo' | 'sesion';
+
+/**
+ * Cómo responde la consulta de una bandera de la ronda (revisión o facturación): responde, falla y queda el último valor
+ * guardado en el equipo, o falla sin que el equipo la haya consultado nunca (se trata como apagada).
+ */
+export type ConsultaBandera = 'responde' | 'falla-con-guardado' | 'falla-sin-guardado';
 
 /**
  * Quién armó la ronda (SDD 2026-10-26-multipedido-surtido-listado · Ronda multipedido V2 en la asignación,
@@ -100,39 +108,93 @@ export type Simulacion = {
   /** Al sacar un corporativo falla el retiro (`RemoveFromRound`) o el registro del retiro. */
   fallaRetiro: 'retiro' | 'registro' | null;
 
-  /* ---- Revisión multipedido (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md) ---- */
+  /* ---- Revisión de la ronda, tarea 34 (SDD 2026-11-30-revision-multipedido-ronda) ---- */
+  /** `Bandera_RevisionIndependienteEnHH`: la revisión independiente de hoy. La ronda la necesita junto con la de abajo. */
+  revisionIndependienteEnHH: boolean;
   /**
-   * Bandera (nombre por definir, P1 del intent) que permite revisar en la HH una ronda de varios pedidos, uno por uno.
-   * Con ella, al finalizar el surtido de una ronda de dos o más pedidos queda cargada su revisión (R1); sin ella, la
-   * tarea de revisión con varios pedidos muestra "Tarea incompleta" como hoy (R3). Encendida por omisión: la demo sigue
-   * de la finalización del surtido a la revisión de la misma ronda sin cortes.
+   * Bandera de revisión multipedido en HH (nombre por definir en el diseño). Solo tiene efecto junto con la de revisión
+   * independiente: sin cualquiera de las dos, la tarea de revisión de varios pedidos muestra "Tarea incompleta" como hoy.
+   * Con las dos, al finalizar el surtido de la ronda queda cargada su revisión. Encendida por omisión: la demo sigue del
+   * surtido a la revisión sin cortes.
    */
   revisionMultipedidoEnHH: boolean;
-  /** `TareaRevision/Iniciar` responde que la orden no está surtida (R2). */
-  revisionNoSurtida: boolean;
-  /** La revisión ya se inició desde Exodus Sucursales (R2): se pregunta si se continúa en este dispositivo. */
-  revisionIniciadaEnOtro: boolean;
-  /** Pedido cuyo `TareaRevision/Finalizar` falla por la red la primera vez (R17). */
-  fallaFinalizarRevision: string | null;
-
-  /* ---- Facturación y embarque de la ronda, tarea 35 (propuesta sin spec: R18–R27) ---- */
   /**
-   * `Bandera_FacturacionEnHH`: la tarea 35 "FACTURAR Y EMBARCAR PEDIDO", que siempre queda cargada al cerrar la
-   * revisión de la ronda (R18), se toma en la HH. Sin ella, la tarea 35 muestra "Tarea incompleta" (R20). Activa por
-   * omisión para que la demo siga de la revisión a la facturación sin cortes.
+   * Consulta de la bandera de revisión multipedido (catalogo-bandera-sucursal · Bandera de revisión multipedido sin
+   * consultar): si falla, vale el último valor guardado (`revisionMultipedidoEnHH`) o, si nunca se consultó, apagada.
+   */
+  consultaBanderaRevisionRonda: ConsultaBandera;
+  /** El servicio responde que la orden de la ronda no está surtida ("No es posible iniciar esta tarea"). */
+  revisionNoSurtida: boolean;
+  /** Pedido cuyo envío de la finalización falla por la red la primera vez ("Tarea incompleta" con "Reintentar"). */
+  fallaFinalizarRevision: string | null;
+  /** Pedido cuyo envío de la finalización responde con error del servidor la primera vez (se queda en el pedido). */
+  errorServidorRevision: string | null;
+  /** Pedidos cancelados después del surtido y antes de revisarse: se avisan al llegar a ellos y no se revisan. */
+  canceladosRevision: string[];
+  /** Pedidos cuya revisión ya se finalizó en Exodus Sucursales: la HH lo avisa al finalizarlos ("Tarea finalizada"). */
+  revisionFinalizadaEnSucursales: string[];
+  /** Pedido cuya apertura falla la primera vez al pulsar ✓ en el aviso "Continúa con…" (error con "Reintentar"). */
+  fallaAbrirSiguienteRevision: string | null;
+
+  /* ---- Empaque de la ronda, tarea 35 (SDD 2026-11-30-empaque-ronda-multipedido) ---- */
+  /**
+   * `Bandera_FacturacionEnHH`: factura un pedido en la HH. Al cerrar la revisión de la ronda siempre queda cargada su
+   * tarea 35; con esta bandera y la de la ronda (abajo) se toma en la HH. Activa por omisión.
    */
   facturacionEnHH: boolean;
-  /** La tarea 35 ya se finalizó desde Exodus Sucursales (R20). */
+  /** Bandera de facturación de la ronda multipedido en HH (nombre por definir): solo vale junto con la de arriba. */
+  facturacionRondaEnHH: boolean;
+  /** Consulta de la bandera de facturación de la ronda: si falla, último valor guardado o, si nunca se consultó, apagada. */
+  consultaBanderaFacturacionRonda: ConsultaBandera;
+  /** La tarea 35 ya se terminó en otro sistema ("Tarea finalizada"). */
   facturacionConcluidaEnOtro: boolean;
-  /** Pedido cuya generación de factura falla la primera vez (R22). */
+  /** Pedido cuya generación de factura falla por la red la primera vez. */
   fallaGenerarFactura: string | null;
-  /** Pedidos cuya factura se crea pero no se timbra (R23); el reintento de timbrado sí responde. */
+  /** Pedidos cuya factura se crea pero no se timbra: queda pendiente de timbrar en Exodus Sucursales. */
   facturaSinTimbrar: string[];
-  /** Estado de la impresora del proceso "Factura pedidos cliente" (R24). */
+  /** Estado de la impresora del proceso "Factura pedidos cliente". */
   impresora: 'conectada' | 'no-configurada' | 'sin-conexion';
-  /** Pedido cuya liga al embarque falla la primera vez (R26). */
+  /** Pedido cuya liga al embarque falla la primera vez. */
   fallaLigarEmbarque: string | null;
+  /** El usuario no tiene el permiso de facturar de Exodus Sucursales. */
+  sinPermisoFacturar: boolean;
+  /** Pedido en el que, con la pantalla abierta, le retiran el permiso de facturar (se ve al pulsar "Generar factura"). */
+  permisoRetiradoEn: string | null;
+  /** Pedidos de cliente cancelados después de la revisión y antes de facturarse. */
+  canceladosEmpaque: string[];
+  /** Pedidos de cliente retenidos (p. ej. su cliente quedó bloqueado). */
+  retenidosEmpaque: string[];
+  /** Pedidos (o peticiones) ligados a un embarque desde Exodus Sucursales: id → número de embarque. */
+  embarcadosEnSucursales: Record<string, string>;
+  /** Pedidos facturados en Exodus Sucursales y todavía sin embarque: id → folio. */
+  facturadosEnSucursales: Record<string, string>;
+  /** Causa del pedido que ya existe al confirmar la tarea 35 (evaluación de toda la ronda). */
+  causaAlConfirmar: Record<string, CausaEmpaque>;
+  /** Causa del pedido que aparece al pulsar "Generar factura", a mitad del recorrido. */
+  causaAlGenerar: Record<string, CausaEmpaque>;
+  /** Peticiones de traspaso que no se pueden empacar en la HH ("La petición no existe o ya fue atendida"). */
+  peticionesNoEmpacables: string[];
+
+  /* ---- Pedido dividido, tareas 34 y 35 (SDD 2026-12-02-division-factura-hh) ---- */
+  /**
+   * Bandera de división de factura en HH (nombre por definir en el diseño). Solo tiene efecto junto con la de cada
+   * etapa: `revisionIndependienteEnHH` para revisar y `facturacionEnHH` para facturar y embarcar. Las banderas de la
+   * ronda multipedido no aplican al pedido dividido (clarificación 8).
+   */
+  divisionFacturaEnHH: boolean;
+  /** Consulta de la bandera de división: si falla, último valor guardado o, si nunca se consultó, apagada (clarificación 5). */
+  consultaBanderaDivision: ConsultaBandera;
+
+  /* ---- Impresión de la factura (SDD 2026-12-02-ajustes-impresion-embarque-hh) ---- */
+  /**
+   * Configuración de impresión de factura en HH de la sucursal (nombre por definir en el diseño). Solo `apagada` quita
+   * la impresión; sin alta o si falla la consulta, la HH imprime como hoy (clarificación 2).
+   */
+  impresionFactura: ConfigImpresion;
 };
+
+/** Configuración de impresión de la sucursal: encendida, apagada, sin dar de alta o sin poderse consultar. */
+export type ConfigImpresion = 'encendida' | 'apagada' | 'sin-alta' | 'falla-consulta';
 
 /**
  * Sucursal con multipedido V2, listado y agrupación por familia; tarea 31 con "Lectura de elementos" encendida y
@@ -172,16 +234,35 @@ export const SIMULACION_INICIAL: Simulacion = {
   fallaNegar: null,
   fallaEliminarPromocion: null,
   fallaRetiro: null,
+  revisionIndependienteEnHH: true,
   revisionMultipedidoEnHH: true,
+  consultaBanderaRevisionRonda: 'responde',
   revisionNoSurtida: false,
-  revisionIniciadaEnOtro: false,
   fallaFinalizarRevision: null,
+  errorServidorRevision: null,
+  canceladosRevision: [],
+  revisionFinalizadaEnSucursales: [],
+  fallaAbrirSiguienteRevision: null,
   facturacionEnHH: true,
+  facturacionRondaEnHH: true,
+  consultaBanderaFacturacionRonda: 'responde',
   facturacionConcluidaEnOtro: false,
   fallaGenerarFactura: null,
   facturaSinTimbrar: [],
   impresora: 'conectada',
   fallaLigarEmbarque: null,
+  sinPermisoFacturar: false,
+  permisoRetiradoEn: null,
+  canceladosEmpaque: [],
+  retenidosEmpaque: [],
+  embarcadosEnSucursales: {},
+  facturadosEnSucursales: {},
+  causaAlConfirmar: {},
+  causaAlGenerar: {},
+  peticionesNoEmpacables: [],
+  divisionFacturaEnHH: true,
+  consultaBanderaDivision: 'responde',
+  impresionFactura: 'encendida',
 };
 
 /**
@@ -216,3 +297,63 @@ export const esRondaV2 = (s: Simulacion, pedidos: number) =>
 /** Criterio de orden del listado con las banderas de la sucursal (ver `ordenarListado`). */
 export const ordenDelListado = (s: Simulacion) => ({ familia: agrupaPorFamilia(s), ubicaciones: s.ubicacionesUDN });
 
+/**
+ * Valor con que la HH decide con una bandera de la ronda (SDD 2026-11-30-revision-multipedido-ronda ·
+ * catalogo-bandera-sucursal · Bandera de revisión multipedido sin consultar; 2026-11-30-empaque-ronda-multipedido ·
+ * Bandera de facturación de la ronda multipedido): si la consulta falla, el último valor guardado; si nunca se
+ * consultó, apagada.
+ */
+export const banderaEfectiva = (valor: boolean, consulta: ConsultaBandera) => (consulta === 'falla-sin-guardado' ? false : valor);
+
+/**
+ * SDD 2026-11-30-revision-multipedido-ronda · asignacion-tarea · Revisión de la ronda multipedido al confirmar / Ronda
+ * multipedido sin las dos banderas: la ronda se revisa en la HH solo con la revisión independiente y la de revisión
+ * multipedido.
+ */
+export const revisionDeRondaEnHH = (s: Simulacion) =>
+  s.revisionIndependienteEnHH && banderaEfectiva(s.revisionMultipedidoEnHH, s.consultaBanderaRevisionRonda);
+
+/**
+ * SDD 2026-11-30-empaque-ronda-multipedido · asignacion-tarea · Empaque de la ronda multipedido al confirmar / Ronda
+ * multipedido de empaque sin las dos banderas: con un solo pedido basta `Bandera_FacturacionEnHH`, como hoy.
+ */
+export const empaqueEnHH = (s: Simulacion, pedidos: number) =>
+  s.facturacionEnHH && (pedidos <= 1 || banderaEfectiva(s.facturacionRondaEnHH, s.consultaBanderaFacturacionRonda));
+
+/**
+ * Pedido dividido no es ronda multipedido (asignacion-tarea de los dos cambios): solo la ronda que armó el multipedido V2
+ * llega a la revisión y al empaque de la ronda. La división de factura por montos la gobierna
+ * `2026-12-02-division-factura-hh` (abajo) y nunca se abre como ronda.
+ */
+export const esRondaMultipedido = (s: Simulacion, pedidos: number) => pedidos > 1 && s.origenRonda === 'multipedido-v2';
+
+/**
+ * SDD 2026-12-02-division-factura-hh · catalogo-bandera-sucursal · Bandera de división de factura en HH y
+ * asignacion-tarea · Revisión de la división al confirmar / División sin las banderas / Pedido dividido con las banderas
+ * de la ronda multipedido: la división se revisa en la HH con la bandera de división (último valor guardado si no se
+ * puede consultar) y la revisión independiente; las banderas de la ronda no cuentan.
+ */
+export const revisionDeDivisionEnHH = (s: Simulacion) =>
+  s.revisionIndependienteEnHH && banderaEfectiva(s.divisionFacturaEnHH, s.consultaBanderaDivision);
+
+/** Lo mismo para el empaque (35): la bandera de división y `Bandera_FacturacionEnHH` (por etapas, intent). */
+export const empaqueDeDivisionEnHH = (s: Simulacion) => s.facturacionEnHH && banderaEfectiva(s.divisionFacturaEnHH, s.consultaBanderaDivision);
+
+/**
+ * SDD 2026-12-02-ajustes-impresion-embarque-hh · catalogo-bandera-sucursal · Configuración de impresión de factura en
+ * HH: solo la configuración apagada quita la impresión (selector de copias, impresión al generar y "Reimprimir"); sin
+ * alta o sin poderse consultar, la HH imprime como hoy.
+ */
+export const imprimeFactura = (s: Simulacion) => s.impresionFactura !== 'apagada';
+
+/** Lo que el servidor simulado sabe de cada pedido del empaque de la ronda. */
+export const situacionEmpaque = (s: Simulacion): SituacionEmpaque => ({
+  cancelados: s.canceladosEmpaque,
+  retenidos: s.retenidosEmpaque,
+  embarcadosEnSucursales: s.embarcadosEnSucursales,
+  facturadosEnSucursales: s.facturadosEnSucursales,
+  causaAlConfirmar: s.causaAlConfirmar,
+  causaAlGenerar: s.causaAlGenerar,
+  peticionesNoEmpacables: s.peticionesNoEmpacables,
+  sinPermiso: s.sinPermisoFacturar,
+});

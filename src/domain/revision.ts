@@ -1,15 +1,16 @@
 /**
- * Revisión multipedido en la HH: **propuesta para la demo, sin spec**. Las reglas R1–R17 están en el intent local
- * `docs/REVISION-MULTIPEDIDO-INTENT.md` (decisiones de Producto del 2026-11-25). Cuando se formalice el cambio SDD,
- * estas leyendas `Intent revisión · Rn` se sustituyen por `SDD <id-del-cambio> · <Requirement>`.
+ * Revisión de la ronda multipedido en la HH (tarea 34). Fuente: SDD `2026-11-30-revision-multipedido-ronda` de
+ * exodus-gtm-pwa (`revision-surtido`, `asignacion-tarea`, `catalogo-bandera-sucursal`). Las leyendas
+ * `SDD revisión · <Requirement>` marcan cada punto.
  *
- * Cada pedido de la ronda se revisa con la revisión independiente de hoy (tarea 34, `AssortmentCheck` de
- * exodus-gtm-pwa y Figma "🔎 Revisión - Independiente"), uno por uno y en el orden que fijó el surtido (A, B, C).
+ * Principio (preámbulo de `revision-surtido`): cada pedido de la ronda se revisa **de forma individual** con las reglas
+ * de la revisión independiente de hoy (tarea 34, `AssortmentCheck` de exodus-gtm-pwa y Figma "🔎 Revisión -
+ * Independiente"), uno por uno y en el orden de sus letras (A, B, C). Lo que se escanea en un pedido cuenta solo para él.
  *
  * Pura: decide y calcula; las pantallas despachan y avisan.
  */
 import { leerCodigo } from './codigos';
-import { letraDe, type Cliente, type Promocion, type Ronda } from './ronda';
+import { letraDe, type Cliente, type Promocion, type Ronda, type SucursalDestino } from './ronda';
 
 /** Negación del gestor de discrepancias: "Negar" (no se revisó nada) o "Marcar parcialidad" (se revisó una parte). */
 export type Negacion = { tipo: 'negado' | 'parcialidad'; motivo: string };
@@ -30,26 +31,44 @@ export type PartidaRevision = {
   negacion: Negacion | null;
 };
 
-export type EstadoPedidoRevision = 'pendiente' | 'revisado' | 'retirado';
+/**
+ * - `pendiente`: por revisar en la HH.
+ * - `revisado`: se finalizó en la HH.
+ * - `retirado`: corporativo incompleto sacado de la ronda.
+ * - `cancelado`: se canceló después del surtido y antes de revisarse.
+ * - `negado`: se negaron todas sus piezas en la revisión; el pedido y su tarea se cancelaron.
+ * - `externo`: su revisión se finalizó en Exodus Sucursales.
+ */
+export type EstadoPedidoRevision = 'pendiente' | 'revisado' | 'retirado' | 'cancelado' | 'negado' | 'externo';
 
 export type PedidoRevision = {
   id: string;
-  /** Letra del contenedor que fijó el surtido: no cambia aunque otro pedido no entre a la revisión (R4). */
+  /** Letra del contenedor que fijó el surtido: no cambia aunque otro pedido no entre a la revisión. */
   letra: string;
   cliente: Cliente;
   corporativoOC: boolean;
-  /** Traspaso: se revisa como los demás, pero no se factura (R18). */
+  /** Petición de traspaso: se revisa como un pedido más (SDD revisión · Petición de traspaso en la revisión de la ronda). */
   traspaso: boolean;
+  /** Sucursal destino de la petición de traspaso. */
+  destino: SucursalDestino | null;
   partidas: PartidaRevision[];
   estado: EstadoPedidoRevision;
 };
 
-export type RevisionState = { rondaId: string; pedidos: PedidoRevision[] };
+export type RevisionState = {
+  rondaId: string;
+  pedidos: PedidoRevision[];
+  /**
+   * Pedido dividido (división de factura, SDD 2026-12-02-division-factura-hh): sus pedidos se revisan juntos en una sola
+   * ventana y nunca como ronda (ver `vistaDivision`). Sin el campo, es una ronda o un pedido solo.
+   */
+  division?: boolean;
+};
 
 /**
- * Intent revisión · R4, R5: la revisión de la ronda sale de lo que se surtió. Entran los pedidos de la ronda en su
- * orden (los retirados durante el surtido ya no están en ella) con las partidas que tienen piezas surtidas; un pedido
- * negado por completo no entra.
+ * SDD revisión · Recorrido de la ronda multipedido: la revisión sale de lo que se surtió. Entran los pedidos de la ronda
+ * en su orden (los retirados durante el surtido ya no están en ella) con las partidas que tienen piezas surtidas; un
+ * pedido negado por completo en el surtido no entra.
  */
 export function revisionDesdeRonda(r: Ronda): RevisionState {
   const pedidos: PedidoRevision[] = [];
@@ -67,16 +86,78 @@ export function revisionDesdeRonda(r: Ronda): RevisionState {
         negacion: null,
       }));
     if (partidas.length === 0) return;
-    pedidos.push({ id: p.id, letra: letraDe(r, i), cliente: p.cliente, corporativoOC: !!p.corporativoOC, traspaso: !!p.traspaso, partidas, estado: 'pendiente' });
+    pedidos.push({
+      id: p.id,
+      letra: letraDe(r, i),
+      cliente: p.cliente,
+      corporativoOC: !!p.corporativoOC,
+      traspaso: !!p.traspaso,
+      destino: p.destino ?? null,
+      partidas,
+      estado: 'pendiente',
+    });
   });
   return { rondaId: r.id, pedidos };
+}
+
+/**
+ * SDD división · Revisión de la división al confirmar: la tarea de revisión de un pedido dividido trae todos sus pedidos
+ * (mismo cliente y misma dirección de entrega). Se arma como la de una ronda y se marca como división.
+ */
+export function revisionDeDivision(r: Ronda): RevisionState {
+  return { ...revisionDesdeRonda(r), division: true };
 }
 
 /* ------------------------------------------------------------------ *
  * Vistas
  * ------------------------------------------------------------------ */
 
-/** Intent revisión · R4, R10: el pedido en curso es el primer pendiente (al retomar, el primero que falta). */
+/**
+ * SDD división · Revisión de la división en una sola ventana: una sola lista con los productos de todos los pedidos, como
+ * si fuera un solo pedido. Un código que está en varios pedidos aparece una vez con la cantidad total (surtida y
+ * revisada). El "pedido" que se ve lleva el folio de la tarea; sin corporativo ni negaciones (Sin negar mercancía en la
+ * división).
+ */
+export function vistaDivision(s: RevisionState): PedidoRevision {
+  const porCodigo = new Map<string, PartidaRevision>();
+  for (const p of s.pedidos) {
+    for (const x of p.partidas) {
+      const previa = porCodigo.get(x.codigo);
+      porCodigo.set(
+        x.codigo,
+        previa ? { ...previa, surtido: previa.surtido + x.surtido, revisado: previa.revisado + x.revisado } : { ...x, negacion: null },
+      );
+    }
+  }
+  const primero = s.pedidos[0];
+  return {
+    id: s.rondaId,
+    letra: '',
+    cliente: primero?.cliente ?? { id: '', nombre: '' },
+    corporativoOC: false,
+    traspaso: false,
+    destino: null,
+    partidas: [...porCodigo.values()],
+    estado: s.pedidos.every((p) => p.estado === 'revisado') ? 'revisado' : 'pendiente',
+  };
+}
+
+/** Lo que se revisa en pantalla: la división completa o, en una ronda o un pedido solo, el pedido en curso. */
+export function pedidoEnPantalla(s: RevisionState): PedidoRevision | null {
+  if (s.division) return s.pedidos.some((p) => p.estado === 'pendiente') ? vistaDivision(s) : null;
+  return pedidoEnCurso(s);
+}
+
+/** Indicación provisional de la spec: "División de factura · 3 pedidos". */
+export const textoDivision = (s: RevisionState) => `División de factura · ${s.pedidos.length} pedidos`;
+
+/** Folios de la división para "Avance de la revisión": "Pedidos 2001, 2002 y 2003". */
+export function pedidosDeDivision(s: RevisionState): string {
+  const ids = s.pedidos.map((p) => p.id);
+  return ids.length > 1 ? `Pedidos ${ids.slice(0, -1).join(', ')} y ${ids[ids.length - 1]}` : `Pedido ${ids[0] ?? ''}`;
+}
+
+/** SDD revisión · Retomar la revisión de la ronda: el pedido en curso es el primer pendiente. */
 export function pedidoEnCursoIdx(s: RevisionState): number {
   return s.pedidos.findIndex((p) => p.estado === 'pendiente');
 }
@@ -86,9 +167,19 @@ export function pedidoEnCurso(s: RevisionState): PedidoRevision | null {
   return i >= 0 ? s.pedidos[i] : null;
 }
 
-/** Intent revisión · R6: "Pedido n de N", contado sobre los pedidos que entraron a la revisión. */
-export function indicador(s: RevisionState): { n: number; total: number } {
-  return { n: pedidoEnCursoIdx(s) + 1, total: s.pedidos.length };
+/**
+ * SDD revisión · Indicador de la ronda: *N* cuenta solo los pedidos que se revisan en la HH (pendientes y finalizados
+ * en la HH); no cuenta los cancelados, los negados por completo, los sacados como corporativos ni los finalizados en
+ * Exodus Sucursales. *n* es la posición del pedido entre los que cuentan.
+ */
+export const cuentaEnIndicador = (p: PedidoRevision) => p.estado === 'pendiente' || p.estado === 'revisado';
+
+/** "Pedido n de N" del pedido indicado (por omisión, el que está en curso). */
+export function indicador(s: RevisionState, pedidoId?: string): { n: number; total: number } {
+  const cuentan = s.pedidos.filter(cuentaEnIndicador);
+  const id = pedidoId ?? pedidoEnCurso(s)?.id;
+  const i = cuentan.findIndex((p) => p.id === id);
+  return { n: i >= 0 ? i + 1 : cuentan.length, total: cuentan.length };
 }
 
 export const pedidosPendientes = (s: RevisionState) => s.pedidos.filter((p) => p.estado === 'pendiente');
@@ -103,7 +194,7 @@ export function estadoRevision(p: PartidaRevision): EstadoRevisionPartida {
 
 const ORDEN: Record<EstadoRevisionPartida, number> = { parcial: 0, 'sin-revisar': 1, completo: 2 };
 
-/** Intent revisión · R11: parciales, luego sin revisar, luego completos; dentro de cada grupo, por código. */
+/** Orden de la lista de hoy: parciales, luego sin revisar, luego completos; dentro de cada grupo, por código. */
 export function ordenarPartidas(ps: PartidaRevision[]): PartidaRevision[] {
   return [...ps].sort((a, b) => ORDEN[estadoRevision(a)] - ORDEN[estadoRevision(b)] || Number(a.codigo) - Number(b.codigo));
 }
@@ -116,6 +207,81 @@ export function avance(p: PedidoRevision): number {
 }
 
 export const pedidoRevisadoCompleto = (p: PedidoRevision) => p.partidas.every((x) => x.revisado >= x.surtido);
+
+/**
+ * SDD revisión · Pedido de la ronda negado por completo en la revisión: todas sus piezas negadas (ninguna revisada y
+ * todas con negación). Al finalizarlo, el pedido y su tarea se cancelan y la ronda sigue con los demás.
+ */
+export const pedidoNegadoCompleto = (p: PedidoRevision) => p.partidas.every((x) => x.revisado === 0 && x.negacion !== null);
+
+/* ------------------------------------------------------------------ *
+ * Llegar al siguiente pedido
+ * ------------------------------------------------------------------ */
+
+export type Llegada = {
+  estado: RevisionState;
+  /** Pedidos cancelados después del surtido que se encontraron antes del siguiente, en su orden (cada uno con su aviso). */
+  cancelados: PedidoRevision[];
+  /** El siguiente pedido que sí se revisa, o null si ya no queda ninguno. */
+  siguiente: PedidoRevision | null;
+};
+
+/**
+ * SDD revisión · Pedido de la ronda cancelado: al llegar a un pedido pendiente que se canceló después del surtido (al
+ * abrir o retomar la ronda, o después del aviso del pedido anterior), la HH lo avisa, no abre su revisión y el
+ * indicador se recalcula sin él. "Continúa con" nombra siempre el siguiente que sí se revisa.
+ */
+export function llegarAlSiguiente(s: RevisionState, canceladosEnServidor: string[]): Llegada {
+  const cancelados: PedidoRevision[] = [];
+  let estado = s;
+  for (;;) {
+    const p = pedidoEnCurso(estado);
+    if (!p || !canceladosEnServidor.includes(p.id)) return { estado, cancelados, siguiente: p };
+    const marcado: PedidoRevision = { ...p, estado: 'cancelado' };
+    cancelados.push(marcado);
+    estado = { ...estado, pedidos: estado.pedidos.map((x) => (x.id === p.id ? marcado : x)) };
+  }
+}
+
+/** Aviso de la ronda que se confirma con ✓ antes de abrir el siguiente pedido (o de terminar la ronda). */
+export type AvisoRevision = { tipo: 'revisado' | 'negado' | 'retirado' | 'cancelado'; pedido: PedidoRevision };
+
+export type PasoRevision = { estado: RevisionState; avisos: AvisoRevision[]; siguiente: PedidoRevision | null };
+
+/**
+ * Lo que ve el usuario después de cerrar un pedido de la ronda (el estado ya trae el pedido finalizado o retirado):
+ * - SDD revisión · Paso al siguiente pedido de la ronda: "Pedido <letra> revisado" con "Continúa con…", solo si queda
+ *   otro pedido; en el último aplica "Resultado de la finalización" ("Revisión finalizada").
+ * - SDD revisión · Pedido de la ronda negado por completo en la revisión: "Pedido <letra> cancelado" con "Continúa con…".
+ * - SDD revisión · Pedido corporativo retirado: "Pedido retirado de la ronda" y, al cerrarlo, el siguiente pendiente.
+ * - SDD revisión · Pedido de la ronda cancelado: después, un aviso por cada pedido cancelado que se encuentre.
+ */
+export function despuesDeCerrar(s: RevisionState, cerrado: PedidoRevision, canceladosEnServidor: string[]): PasoRevision {
+  const ll = llegarAlSiguiente(s, canceladosEnServidor);
+  const avisos: AvisoRevision[] = [];
+  if (cerrado.estado === 'retirado') avisos.push({ tipo: 'retirado', pedido: cerrado });
+  else if (cerrado.estado === 'negado') avisos.push({ tipo: 'negado', pedido: cerrado });
+  else if (ll.siguiente) avisos.push({ tipo: 'revisado', pedido: cerrado });
+  avisos.push(...ll.cancelados.map<AvisoRevision>((p) => ({ tipo: 'cancelado', pedido: p })));
+  return { estado: ll.estado, avisos, siguiente: ll.siguiente };
+}
+
+/** SDD revisión · Pedido de la ronda cancelado: al abrir o retomar la ronda, el primer pendiente cancelado se avisa. */
+export function alAbrirRevision(s: RevisionState, canceladosEnServidor: string[]): PasoRevision {
+  const ll = llegarAlSiguiente(s, canceladosEnServidor);
+  return { estado: ll.estado, avisos: ll.cancelados.map((p) => ({ tipo: 'cancelado', pedido: p })), siguiente: ll.siguiente };
+}
+
+/** Lo que dice "Continúa con…" de un pedido de la revisión (la petición de traspaso lleva su sucursal destino). */
+export const detalleRevision = (p: PedidoRevision) => (p.traspaso ? `Sucursal ${p.destino?.id ?? ''}` : p.cliente.nombre);
+
+/**
+ * SDD revisión · Pedido de la ronda finalizado en Exodus Sucursales: al regresar a Asignación de tareas, la HH sabe qué
+ * pedidos pendientes ya se finalizaron allá y deja de contarlos.
+ */
+export function marcarFinalizadosEnSucursales(s: RevisionState, ids: string[]): RevisionState {
+  return { ...s, pedidos: s.pedidos.map((p) => (p.estado === 'pendiente' && ids.includes(p.id) ? { ...p, estado: 'externo' } : p)) };
+}
 
 /* ------------------------------------------------------------------ *
  * Lector
@@ -131,9 +297,10 @@ export type ResultadoLecturaRevision =
   | { tipo: 'ok'; codigo: string; cantidad: number };
 
 /**
- * Intent revisión · R12, R13: validaciones del escaneo en el orden de la app (`AssortmentCheckController`). El
- * producto se busca **solo en el pedido en curso**: un código de otro pedido de la ronda es "Producto incorrecto".
- * Un código de 7 dígitos es tecleado (sin cantidad): "Ingreso manual no permitido", salvo en la simplificada.
+ * Validaciones del escaneo en el orden de la app (`AssortmentCheckController`). SDD revisión · Producto de otro pedido
+ * de la ronda: el producto se busca **solo en el pedido en curso**; un código de otro pedido de la ronda es "Producto
+ * incorrecto" y no cambia lo revisado de ninguno. Un código de 7 dígitos es tecleado (sin cantidad): "Ingreso manual no
+ * permitido", salvo en la simplificada.
  */
 export function evaluarLectura(p: PedidoRevision, valor: string): ResultadoLecturaRevision {
   const l = leerCodigo(valor);
@@ -183,8 +350,8 @@ export function codigosConDiferencia(p: PedidoRevision): string[] {
 }
 
 /**
- * Intent revisión · R15, R16: lo que sale al pedir finalizar, en el orden de la app: corporativo incompleto →
- * promoción incompleta → discrepancias → confirmación.
+ * Lo que sale al pedir finalizar, en el orden de la app: corporativo incompleto → promoción incompleta (solo con los
+ * productos del pedido) → discrepancias → confirmación.
  */
 export function pasoFinalizar(p: PedidoRevision): PasoFinalizar {
   const incompleto = p.partidas.some((x) => x.revisado < x.surtido);
@@ -214,10 +381,11 @@ export type RevisionAction =
   | { type: 'negar'; codigo: string; negacion: Negacion }
   /** "¿Regresar a revisión?": se restablecen los productos negados. */
   | { type: 'quitarNegaciones' }
+  /** Envío exitoso: el pedido queda revisado o, si todas sus piezas se negaron, cancelado (`negado`). */
   | { type: 'finalizarPedido' }
   /** Corporativo incompleto que se saca de la ronda. */
   | { type: 'retirarPedido' }
-  /** Intent revisión · R9: salir a mitad del pedido descarta su avance, como hoy. */
+  /** SDD revisión · Retomar la revisión de la ronda: salir a mitad del pedido descarta su avance, como hoy. */
   | { type: 'descartarAvance' };
 
 function enCurso(s: RevisionState, fn: (p: PedidoRevision) => PedidoRevision): RevisionState {
@@ -231,7 +399,56 @@ const conPartida = (codigo: string, fn: (x: PartidaRevision) => PartidaRevision)
   partidas: p.partidas.map((x) => (x.codigo === codigo ? fn(x) : x)),
 });
 
+/**
+ * Reparte lo revisado de un código entre los pedidos de la división, en su orden y hasta lo surtido de cada uno. Solo se
+ * ve la suma (clarificación 4); como no se puede negar mercancía, la división se finaliza completa y el reparto no
+ * cambia el monto de ninguna factura.
+ */
+function repartir(s: RevisionState, codigo: string, total: number): RevisionState {
+  let resto = Math.max(0, total);
+  return {
+    ...s,
+    pedidos: s.pedidos.map((p) => ({
+      ...p,
+      partidas: p.partidas.map((x) => {
+        if (x.codigo !== codigo) return x;
+        const revisado = Math.min(x.surtido, resto);
+        resto -= revisado;
+        return { ...x, revisado, negacion: null };
+      }),
+    })),
+  };
+}
+
+/**
+ * Acciones sobre la división (SDD 2026-12-02-division-factura-hh · revision-surtido):
+ * - Revisión de la división en una sola ventana: escanear o fijar actúa sobre la cantidad sumada del código.
+ * - Sin negar mercancía en la división: negar, regresar negaciones y sacar un corporativo no aplican.
+ * - Finalizar la revisión de la división: todos sus pedidos quedan revisados en un solo paso.
+ * - Salir y retomar la revisión de la división: salir pierde el avance de toda la división, como hoy.
+ */
+function divisionReducer(s: RevisionState, a: RevisionAction): RevisionState {
+  const revisadoDe = (codigo: string) => vistaDivision(s).partidas.find((x) => x.codigo === codigo)?.revisado ?? 0;
+  switch (a.type) {
+    case 'cargar':
+      return a.estado;
+    case 'sumar':
+      return repartir(s, a.codigo, revisadoDe(a.codigo) + a.cantidad);
+    case 'fijar':
+      return repartir(s, a.codigo, a.cantidad);
+    case 'finalizarPedido':
+      return { ...s, pedidos: s.pedidos.map((p) => (p.estado === 'pendiente' ? { ...p, estado: 'revisado' } : p)) };
+    case 'descartarAvance':
+      return { ...s, pedidos: s.pedidos.map((p) => ({ ...p, partidas: p.partidas.map((x) => ({ ...x, revisado: 0, negacion: null })) })) };
+    case 'negar':
+    case 'quitarNegaciones':
+    case 'retirarPedido':
+      return s;
+  }
+}
+
 export function revisionReducer(s: RevisionState, a: RevisionAction): RevisionState {
+  if (s.division) return divisionReducer(s, a);
   switch (a.type) {
     case 'cargar':
       return a.estado;
@@ -244,7 +461,7 @@ export function revisionReducer(s: RevisionState, a: RevisionAction): RevisionSt
     case 'quitarNegaciones':
       return enCurso(s, (p) => ({ ...p, partidas: p.partidas.map((x) => ({ ...x, negacion: null })) }));
     case 'finalizarPedido':
-      return enCurso(s, (p) => ({ ...p, estado: 'revisado' }));
+      return enCurso(s, (p) => ({ ...p, estado: pedidoNegadoCompleto(p) ? 'negado' : 'revisado' }));
     case 'retirarPedido':
       return enCurso(s, (p) => ({ ...p, estado: 'retirado' }));
     case 'descartarAvance':

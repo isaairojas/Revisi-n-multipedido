@@ -37,6 +37,10 @@ import filtroAire from '@assets/productos/producto-filtro-aire.png';
 import bateria from '@assets/productos/producto-bateria-duralast.png';
 import bujia from '@assets/productos/producto-bujia-autolite-plp.png';
 import bombaGasolina from '@assets/productos/producto-bomba-gasolina.png';
+import bombaAgua from '@assets/productos/producto-bomba-agua-kgp.png';
+import alternador from '@assets/productos/producto-alternador.png';
+import ventilador from '@assets/productos/producto-ventilador.png';
+import cablesBujias from '@assets/productos/producto-cables-bujias-kem.png';
 import type { Cliente, PartidaPedido, Pedido, Promocion, Ronda, Ubicacion } from '../domain/ronda';
 
 /** Foto que el catálogo no tiene: la fila cae en la imagen por defecto, como en el surtido anterior. */
@@ -93,6 +97,14 @@ export const PRODUCTOS: Record<string, Producto> = {
    */
   '2500': { descripcion: 'Bomba de agua', familia: '', imagen: bombaGasolina, ubicacion: PASILLO_2, miscelaneo: true },
   '1500': { descripcion: 'Bujía de cobre', familia: 'SIN FAMILIA', imagen: bujia, ubicacion: PASILLO_3, miscelaneo: true },
+  /*
+   * Pedido dividido (SDD 2026-12-02-division-factura-hh): 5501882 es el de la spec (viene en 2001 y en 2002); los otros
+   * tres códigos y las descripciones son ilustrativos. 5501882 y 5502010 se escanean; 5503115 y 5504220 son misceláneos.
+   */
+  '5501882': { descripcion: 'Bomba de agua', familia: 'Bomba', imagen: bombaAgua, ubicacion: PASILLO_2, miscelaneo: false },
+  '5502010': { descripcion: 'Alternador 12V 90A', familia: 'Alternador', imagen: alternador, ubicacion: PASILLO_3, miscelaneo: false },
+  '5503115': { descripcion: 'Motoventilador de radiador', familia: 'Ventilador', imagen: ventilador, ubicacion: PASILLO_4, miscelaneo: true },
+  '5504220': { descripcion: 'Juego de cables para bujías', familia: 'Cables', imagen: cablesBujias, ubicacion: PASILLO_1, miscelaneo: true },
 };
 
 type Extras = { existencia?: number; promocion?: Promocion };
@@ -165,6 +177,21 @@ export const RONDA_INICIAL: Ronda = {
 export const SIGUIENTE_RONDA: Ronda = {
   id: 'G-501',
   pedidos: [{ id: '1004', cliente: CLIENTE_B, partidas: [partida('1978000', 2), partida('2010000', 1)] }],
+};
+
+/**
+ * Pedido dividido de la spec (SDD 2026-12-02-division-factura-hh): la compra del cliente 48213 dividida por monto en los
+ * pedidos 2001 ($2,000.00), 2002 ($2,000.00) y 2003 ($850.00), con la misma dirección de entrega. 5501882 viene 2 piezas
+ * en 2001 y 3 en 2002 (se revisa una vez con 5). Los montos salen de `PRECIOS` (`src/mocks/facturacion.ts`). El folio
+ * G-530 es el de la orden de surtido que los une (ilustrativo); nunca es ronda multipedido.
+ */
+export const DIVISION: Ronda = {
+  id: 'G-530',
+  pedidos: [
+    { id: '2001', cliente: CLIENTE_A, partidas: [partida('5501882', 2), partida('5502010', 1)] },
+    { id: '2002', cliente: CLIENTE_A, partidas: [partida('5501882', 3), partida('5503115', 2)] },
+    { id: '2003', cliente: CLIENTE_A, partidas: [partida('5504220', 2)] },
+  ],
 };
 
 /** Empleado ficticio: la demo no lleva datos de empleados reales (clarificación 32 del 2026-11-10). */

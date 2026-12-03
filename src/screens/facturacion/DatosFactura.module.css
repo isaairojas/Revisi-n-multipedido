@@ -247,7 +247,7 @@
   gap: 6px;
 }
 
-/* Intent revisión · R23: factura sin timbrar (sin nodo en Figma). */
+/* Factura sin timbrar: rótulo "Sin timbrar" (sin nodo en Figma). */
 .pendiente {
   color: var(--color-secondary-rojo-300);
 }
@@ -268,4 +268,17 @@
   white-space: normal;
   line-height: 1.15;
   text-align: center;
+}
+
+/* Desglose de facturas del pedido dividido (SDD 2026-12-02-division-factura-hh): pedido y monto, y debajo su folio. */
+.desglose {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-divider);
+}
+.desgloseFolio {
+  font-size: 15px;
 }

@@ -1,12 +1,19 @@
 /**
- * "Revisión de pedido" de la ronda multipedido (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md).
+ * "Revisión de pedido" de la ronda multipedido (SDD 2026-11-30-revision-multipedido-ronda · revision-surtido).
  *
  * Es la pantalla de la revisión independiente de hoy (Figma "🔎 Revisión - Independiente" › Interfaz principal
  * revisión; `AssortmentCheckScreen` de exodus-gtm-pwa) aplicada al pedido en curso de la ronda. Lo nuevo:
- * - Intent revisión · R6: la línea "Ronda G-500 · Pedido n de N" y la letra del contenedor junto al pedido.
- * - Intent revisión · R7: al finalizar un pedido, el aviso "Continúa con…" (✓) abre el siguiente.
- * - Intent revisión · R8: al finalizar el último, toast "Revisión finalizada" y regreso a la asignación.
- * - Intent revisión · R9: la flecha "Menú" sale y descarta el avance del pedido en curso, como hoy.
+ * - Indicador de la ronda: "Ronda G-500 · Pedido n de N" (N recalculado) y la letra del contenedor junto al pedido.
+ * - Paso al siguiente pedido de la ronda: el aviso "Continúa con…" (✓) abre el siguiente; si no se puede abrir, error
+ *   con "Reintentar".
+ * - Pedido de la ronda cancelado / negado por completo / corporativo retirado: sus avisos y se sigue con el siguiente.
+ * - Pedido de la ronda finalizado en Exodus Sucursales: "Tarea finalizada" y regreso a Asignación de tareas.
+ * - Resultado de la finalización: en el último, toast "Revisión finalizada" y regreso a la asignación.
+ * - Retomar la revisión de la ronda: la flecha "Menú" sale y descarta el avance del pedido en curso, como hoy.
+ *
+ * Pedido dividido (SDD 2026-12-02-division-factura-hh · revision-surtido): la misma pantalla con una sola lista de todos
+ * los productos de la división (un código en varios pedidos, una vez y con la cantidad sumada), la indicación
+ * "División de factura · N pedidos", sin la opción de negar y con un solo envío que da por revisados todos sus pedidos.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
@@ -21,23 +28,29 @@ import {
   avance,
   estadoRevision,
   evaluarLectura,
+  despuesDeCerrar,
   indicador,
+  marcarFinalizadosEnSucursales,
   ordenarPartidas,
   pasoFinalizar,
   pedidoEnCurso,
-  pedidoEnCursoIdx,
+  pedidoEnPantalla,
   pedidoRevisadoCompleto,
+  pedidosDeDivision,
+  textoDivision,
   revisionReducer,
+  type AvisoRevision,
   type CodigoPromocion,
   type Negacion,
   type PedidoRevision,
+  type RevisionState,
 } from '../../domain/revision';
 import { fallaUnaVez } from '../../domain/simulacion';
 import { sonar } from '../../domain/sonidos';
 import { useStore } from '../../store/AppStore';
 import { AvisoModal, ConNegritas, TextoAviso, botonesConfirmar } from '../surtido/overlays/Avisos';
 import { ContenedorLetra } from '../surtido/Contenedores';
-import { DiscrepanciaModal, MenuRevision, MotivoModal, SiguientePedidoModal, SimplificadaModal } from './RevisionModals';
+import { AvisoRevisionModal, DiscrepanciaModal, MenuRevision, MotivoModal, SimplificadaModal } from './RevisionModals';
 import { FOTO_POR_DEFECTO } from './useFoto';
 import styles from './Revision.module.css';
 
@@ -53,7 +66,12 @@ type Modal =
   | ({ t: 'motivo'; tipo: Negacion['tipo'] } & Cola)
   | ({ t: 'regresar' } & Cola)
   | { t: 'red' }
-  | { t: 'siguiente'; terminado: PedidoRevision; siguiente: PedidoRevision; retirado?: boolean };
+  /** Avisos de la ronda en fila; mientras se ven, la pantalla sigue mostrando el pedido que se cerró (`anterior`). */
+  | ({ t: 'paso'; avisos: AvisoRevision[]; idx: number } & Transicion)
+  /** No se pudo abrir el siguiente pedido: error con "Reintentar"; el anterior sigue finalizado. */
+  | ({ t: 'falla-abrir' } & Transicion);
+
+type Transicion = { anterior: PedidoRevision; ind: { n: number; total: number }; siguiente: PedidoRevision | null; estado: RevisionState };
 
 const TEXTO_CORPORATIVO =
   'Este es un **pedido corporativo** que requiere surtido y revisado en su totalidad. Actualmente hay **productos sin revisar,** por lo que no puede finalizarse.';
@@ -67,7 +85,10 @@ export function RevisionPedido() {
   // Cierre automático al 100 %: se ofrece cuando el pedido pasa a completo (no cada render).
   const completoAntes = useRef<{ id: string; completo: boolean } | null>(null);
 
-  const pedido = revision ? pedidoEnCurso(revision) : null;
+  const enCurso = revision ? pedidoEnPantalla(revision) : null;
+  const division = !!revision?.division;
+  const transicion = modal?.t === 'paso' || modal?.t === 'falla-abrir' ? modal : null;
+  const pedido = transicion ? transicion.anterior : enCurso;
 
   useEffect(() => {
     if (!pedido) return;
@@ -76,7 +97,7 @@ export function RevisionPedido() {
     completoAntes.current = { id: pedido.id, completo };
     if (completo && !antes && !modal) {
       const paso = pasoFinalizar(pedido);
-      // Intent revisión · R15: al 100 % se ofrece finalizar sin pasar por el menú.
+      // Finalización automática de hoy: al 100 % se ofrece finalizar sin pasar por el menú.
       if (paso.tipo === 'confirmar') setModal({ t: 'confirmar', sinDiferencias: paso.sinDiferencias });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,7 +110,7 @@ export function RevisionPedido() {
 
   if (!revision || !pedido) return <Navigate to="/tareas" replace />;
 
-  const { n, total } = indicador(revision);
+  const { n, total } = transicion ? transicion.ind : indicador(revision, pedido.id);
   const pct = avance(pedido);
   const partidas = ordenarPartidas(pedido.partidas);
   const partidaDe = (codigo: string) => pedido.partidas.find((x) => x.codigo === codigo)!;
@@ -99,7 +120,7 @@ export function RevisionPedido() {
     window.setTimeout(() => scanRef.current?.focus(), 0);
   };
 
-  /** Intent revisión · R12: escaneo en el pedido en curso. */
+  /** Escaneo en el pedido en curso (SDD revisión · Producto de otro pedido de la ronda). */
   const onScan = (valor: string) => {
     if (modal) return;
     const res = evaluarLectura(pedido, valor);
@@ -113,7 +134,7 @@ export function RevisionPedido() {
     mostrarToast({ kind: 'error', ...AVISOS_REVISION[res.tipo] });
   };
 
-  /** Intent revisión · R16: finalizar desde el menú, en el orden de la app. */
+  /** Finalizar desde el menú, en el orden de la app (corporativo, promoción, discrepancias, confirmación). */
   const finalizarManual = () => {
     const paso = pasoFinalizar(pedido);
     if (paso.tipo === 'corporativo') return setModal({ t: 'corporativo' });
@@ -125,45 +146,82 @@ export function RevisionPedido() {
     setModal({ t: 'confirmar', sinDiferencias: paso.sinDiferencias });
   };
 
-  /** El siguiente pedido pendiente después del que está en curso. */
-  const siguienteDe = () => {
-    const i = pedidoEnCursoIdx(revision);
-    return revision.pedidos.find((p, j) => j > i && p.estado === 'pendiente') ?? null;
-  };
-
-  /** Fin de la ronda (Intent revisión · R8): la asignación muestra la siguiente tarea de la cola. */
-  const terminarRonda = (titulo: string, mensaje: string, accion: 'finalizarPedido' | 'retirarPedido') => {
-    // Intent revisión · R8, R18: al cerrar la revisión de la ronda, la siguiente tarea es la 35 de esta misma ronda
-    // (factura y embarque de cada pedido de cliente). La bandera de facturación solo decide si se toma en la HH (R20).
-    cargarFacturacion(revisionReducer(revision, { type: accion }));
-    mostrarToast({ kind: 'success', title: titulo, message: mensaje });
+  /**
+   * SDD revisión · Resultado de la finalización: al cerrar la ronda, "Revisión finalizada" y la asignación muestra la
+   * siguiente tarea, que es la de empacar (35) de esta misma ronda (SDD empaque · Tarea de empacar después de la
+   * revisión de la ronda). Las banderas de facturación solo deciden si se toma en la HH.
+   */
+  const terminarRonda = (estado: RevisionState) => {
+    cargarFacturacion(estado);
+    mostrarToast({ kind: 'success', title: 'Revisión finalizada', message: 'Se revisó toda la mercancía del pedido correctamente.' });
     navigate('/tareas');
   };
 
-  /** `TareaRevision/Finalizar` del pedido en curso. Intent revisión · R17: si falla la red, no se avanza. */
+  /** Cierra el pedido en curso (finalizado o retirado) y encadena los avisos de la ronda. */
+  const cerrarPedido = (despues: RevisionState) => {
+    // SDD división · Finalizar la revisión de la división: todos sus pedidos quedan revisados en un solo paso,
+    // "Revisión finalizada" y a la asignación con la tarea de empacar de la división.
+    if (division) {
+      dispatchRevision({ type: 'cargar', estado: despues });
+      return terminarRonda(despues);
+    }
+    const ind = indicador(revision, pedido.id);
+    const cerrado = despues.pedidos.find((p) => p.id === pedido.id)!;
+    const paso = despuesDeCerrar(despues, cerrado, simulacion.canceladosRevision);
+    dispatchRevision({ type: 'cargar', estado: paso.estado });
+    setUltimo(null);
+    if (paso.avisos.length === 0) return terminarRonda(paso.estado);
+    setModal({ t: 'paso', avisos: paso.avisos, idx: 0, anterior: cerrado, ind, siguiente: paso.siguiente, estado: paso.estado });
+  };
+
+  /** SDD revisión · Paso al siguiente pedido de la ronda: con ✓ se abre el siguiente; si falla, "Reintentar". */
+  const abrirSiguiente = (t: Transicion) => {
+    if (!t.siguiente) return terminarRonda(t.estado);
+    if (simulacion.fallaAbrirSiguienteRevision === t.siguiente.id && fallaUnaVez(`abrir-${t.siguiente.id}`)) {
+      sonar('error');
+      return setModal({ t: 'falla-abrir', anterior: t.anterior, ind: t.ind, siguiente: t.siguiente, estado: t.estado });
+    }
+    cerrar();
+  };
+
+  /**
+   * Envío de la finalización del pedido en curso. SDD revisión · Envío de la revisión y manejo de fallas: sin red,
+   * "Tarea incompleta" con "Reintentar"; con error del servidor, su mensaje y se queda en el pedido. En ninguno de los
+   * dos se avanza al siguiente pedido.
+   */
   const enviar = () => {
     if (simulacion.fallaFinalizarRevision === pedido.id && fallaUnaVez(`revision-${pedido.id}`)) {
       sonar('error');
       return setModal({ t: 'red' });
     }
-    const siguiente = siguienteDe();
-    dispatchRevision({ type: 'finalizarPedido' });
+    if (simulacion.errorServidorRevision === pedido.id && fallaUnaVez(`revision-servidor-${pedido.id}`)) {
+      sonar('error');
+      setModal(null);
+      return mostrarToast({
+        kind: 'error',
+        title: 'Error al finalizar la revisión',
+        message: `El servidor no pudo registrar la revisión del pedido ${pedido.id}. Intenta de nuevo.`,
+      });
+    }
+    // SDD revisión · Pedido de la ronda finalizado en Exodus Sucursales: no se envía otra vez; "Tarea finalizada" y a
+    // Asignación de tareas con la siguiente tarea: la revisión en su siguiente pendiente o, si ya no queda, la 35.
+    if (!division && simulacion.revisionFinalizadaEnSucursales.includes(pedido.id)) {
+      const estado = marcarFinalizadosEnSucursales(revision, simulacion.revisionFinalizadaEnSucursales);
+      setModal(null);
+      sonar('ok');
+      if (pedidoEnCurso(estado)) dispatchRevision({ type: 'cargar', estado });
+      else cargarFacturacion(estado);
+      mostrarToast({ kind: 'success', title: 'Tarea finalizada', message: `La revisión del pedido ${pedido.id} ya se finalizó en Exodus Sucursales.` });
+      return navigate('/tareas');
+    }
     sonar('ok');
-    setUltimo(null);
-    if (siguiente) return setModal({ t: 'siguiente', terminado: pedido, siguiente });
-    terminarRonda('Revisión finalizada', 'Se revisó toda la mercancía del pedido correctamente.', 'finalizarPedido');
+    cerrarPedido(revisionReducer(revision, { type: 'finalizarPedido' }));
   };
 
-  /** Corporativo incompleto: se saca de la ronda y se sigue con el siguiente pedido. */
-  const retirar = () => {
-    const siguiente = siguienteDe();
-    dispatchRevision({ type: 'retirarPedido' });
-    setUltimo(null);
-    if (siguiente) return setModal({ t: 'siguiente', terminado: pedido, siguiente, retirado: true });
-    terminarRonda('Pedido retirado de la ronda', 'Aparta la mercancía ya revisada y repórtalo para su validación.', 'retirarPedido');
-  };
+  /** SDD revisión · Pedido corporativo retirado: se saca de la ronda y se sigue con el siguiente pedido pendiente. */
+  const retirar = () => cerrarPedido(revisionReducer(revision, { type: 'retirarPedido' }));
 
-  /** Intent revisión · R9: salir descarta el avance del pedido en curso; los ya finalizados se conservan. */
+  /** SDD revisión · Retomar la revisión de la ronda: salir descarta el avance del pedido en curso; los finalizados se conservan. */
   const salir = () => {
     dispatchRevision({ type: 'descartarAvance' });
     navigate('/tareas');
@@ -175,10 +233,16 @@ export function RevisionPedido() {
 
       <ContentPanel title="Revisión de pedido" bottom={124} scroll>
         <div className={styles.cuerpo}>
-          {total > 1 && (
+          {division ? (
             <p className={styles.indicador} aria-live="polite">
-              Ronda {revision.rondaId} · <b>Pedido {n} de {total}</b>
+              <b>{textoDivision(revision)}</b>
             </p>
+          ) : (
+            revision.pedidos.length > 1 && (
+              <p className={styles.indicador} aria-live="polite">
+                Ronda {revision.rondaId} · <b>Pedido {n} de {total}</b>
+              </p>
+            )
           )}
 
           <section className={styles.avance} aria-label="Avance de la revisión">
@@ -188,8 +252,8 @@ export function RevisionPedido() {
                 Avance de la revisión
               </span>
               <span className={styles.avancePedido}>
-                {total > 1 && <ContenedorLetra letra={pedido.letra} variante="invertido" size={22} />}
-                <b>Pedido {pedido.id}</b>
+                {!division && revision.pedidos.length > 1 && <ContenedorLetra letra={pedido.letra} variante="invertido" size={22} />}
+                <b>{division ? pedidosDeDivision(revision) : `Pedido ${pedido.id}`}</b>
               </span>
             </div>
             <div className={styles.avanceBody}>
@@ -201,7 +265,7 @@ export function RevisionPedido() {
             </div>
           </section>
 
-          <section className={styles.tabla} aria-label="Productos del pedido">
+          <section className={styles.tabla} aria-label={division ? 'Productos de la división' : 'Productos del pedido'}>
             <div className={styles.tablaHead}>
               <span>PRODUCTO</span>
               <span>SURTIDO</span>
@@ -317,6 +381,7 @@ export function RevisionPedido() {
       {modal?.t === 'discrepancia' && (
         <DiscrepanciaModal
           partida={partidaDe(modal.cola[modal.idx])}
+          sinNegar={division}
           onRegresar={() => (modal.negados > 0 ? setModal({ ...modal, t: 'regresar' }) : cerrar())}
           onNegar={(tipo) => setModal({ t: 'motivo', tipo, cola: modal.cola, idx: modal.idx, negados: modal.negados })}
         />
@@ -366,8 +431,21 @@ export function RevisionPedido() {
         </AvisoModal>
       )}
 
-      {modal?.t === 'siguiente' && (
-        <SiguientePedidoModal terminado={modal.terminado} siguiente={modal.siguiente} retirado={modal.retirado} onContinuar={cerrar} />
+      {modal?.t === 'paso' && (
+        <AvisoRevisionModal
+          aviso={modal.avisos[modal.idx]}
+          siguiente={modal.siguiente}
+          onContinuar={() => (modal.idx + 1 < modal.avisos.length ? setModal({ ...modal, idx: modal.idx + 1 }) : abrirSiguiente(modal))}
+        />
+      )}
+
+      {modal?.t === 'falla-abrir' && modal.siguiente && (
+        <AvisoModal titulo="No se pudo abrir el pedido" tipo="reloj" botones={[{ label: 'Reintentar', variante: 'success', onClick: () => abrirSiguiente(modal) }]}>
+          <TextoAviso>
+            Hubo un error de red al abrir el pedido {modal.siguiente.id}. Por favor, acércate a un access point y vuelve a intentarlo.
+          </TextoAviso>
+          <TextoAviso>El pedido {modal.anterior.id} ya quedó revisado.</TextoAviso>
+        </AvisoModal>
       )}
     </div>
   );

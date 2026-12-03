@@ -209,7 +209,9 @@ function ListaCasos({ casos, activo }: { casos: Caso[]; activo?: string }) {
  * pantallas más angostas (< 1280 px) la cubre, para no encimarse con el handheld.
  */
 function ExplicacionEscenario({ caso, onCerrar }: { caso: Caso; onCerrar: () => void }) {
-  const { tareaOriginal } = useStore();
+  const { tareaOriginal, revision, facturacion } = useStore();
+  // El pedido dividido no es ronda: sus pedidos se listan sin letra de contenedor.
+  const division = !!(revision?.division || facturacion?.division);
   const [copiado, setCopiado] = useState<string | null>(null);
   const cambio = CAMBIOS.find((x) => x.id === caso.cambio);
   const idx = CASOS.findIndex((x) => x.id === caso.id);
@@ -251,11 +253,11 @@ function ExplicacionEscenario({ caso, onCerrar }: { caso: Caso; onCerrar: () => 
         )}
 
         <section className={styles.bloque}>
-          <p className={styles.activoEtiqueta}>Pedidos de la ronda al abrir el escenario</p>
+          <p className={styles.activoEtiqueta}>{division ? 'Pedidos del pedido dividido' : 'Pedidos de la ronda'} al abrir el escenario</p>
           <ul className={styles.pedidos}>
             {pedidos.map((p, i) => (
               <li key={p.id}>
-                {pedidos.length > 1 && <span className={styles.letra}>{letraDe(tareaOriginal.ronda, i)}</span>}
+                {pedidos.length > 1 && !division && <span className={styles.letra}>{letraDe(tareaOriginal.ronda, i)}</span>}
                 <b>{p.id}</b>
                 <span className={styles.cliente}>{p.cliente.nombre}</span>
                 {p.corporativoOC && <span className={styles.marcaExtra}>corporativo</span>}

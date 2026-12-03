@@ -1,5 +1,5 @@
 /**
- * "Detalle del producto" de la revisión (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md · R14).
+ * "Detalle del producto" de la revisión, como hoy (SDD 2026-11-30-revision-multipedido-ronda: cada pedido se revisa con las reglas de hoy).
  * Figma "🔎 Revisión - Independiente" › Detalle de producto; `AssortmentCheckProductDetailScreen` de exodus-gtm-pwa:
  * - Simplificada (misceláneo) sin revisar: "Cantidad revisada:" con contador y "Confirmar revisión".
  * - Simplificada ya revisada: el contador queda fijo y el botón es "Cancelar revisión".
@@ -13,7 +13,7 @@ import { BottomBar } from '@ds/components/organisms/BottomBar/BottomBar';
 import { Button } from '@ds/components/atoms/Button/Button';
 import { LabeledField } from '@ds/components/molecules/LabeledField/LabeledField';
 import { ProductSummary } from '@ds/components/molecules/ProductSummary/ProductSummary';
-import { AVISOS_REVISION, pedidoEnCurso } from '../../domain/revision';
+import { AVISOS_REVISION, pedidoEnPantalla } from '../../domain/revision';
 import { sonar } from '../../domain/sonidos';
 import { useStore } from '../../store/AppStore';
 import { CantidadSurtida } from '../surtido/CantidadSurtida';
@@ -24,7 +24,8 @@ export function DetalleRevision() {
   const { codigo } = useParams();
   const navigate = useNavigate();
   const { revision, dispatchRevision, mostrarToast } = useStore();
-  const pedido = revision ? pedidoEnCurso(revision) : null;
+  // En el pedido dividido, el producto con la cantidad sumada de todos sus pedidos.
+  const pedido = revision ? pedidoEnPantalla(revision) : null;
   const partida = pedido?.partidas.find((x) => x.codigo === codigo);
   const [valor, setValor] = useState(partida ? (partida.revisado > 0 ? partida.revisado : partida.surtido) : 0);
   const foto = useFoto(partida?.imagen ?? '');

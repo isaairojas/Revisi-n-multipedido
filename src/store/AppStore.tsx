@@ -8,14 +8,14 @@ import { SIMULACION_INICIAL, type Simulacion } from '../domain/simulacion';
 import { SIGUIENTE_RONDA } from '../mocks/ronda';
 import { revisionDesdeRonda, revisionReducer, type RevisionAction, type RevisionState } from '../domain/revision';
 import { facturacionDesdeRevision, facturacionReducer, type FacturacionAction, type FacturacionState } from '../domain/facturacion';
-import { FACTURACION_BASE, PRECIOS, datosFactura } from '../mocks/facturacion';
+import { FACTURACION_BASE, FACTURACION_BASE_DIVISION, PRECIOS, datosFactura } from '../mocks/facturacion';
 import type { Ronda } from '../domain/ronda';
 import { hablar } from '../domain/voz';
 import type { ToastKind } from '../design-system/components/organisms/Toast/Toast';
 
 export type Etapa = 'surtido' | 'tareas' | 'revision' | 'facturacion';
 
-/** Tarea cargada en la asignación: la ronda por surtir o la revisión de la ronda ya surtida (propuesta sin spec). */
+/** Tarea cargada en la asignación: la ronda por surtir o la revisión de la ronda ya surtida (SDD 2026-11-30-revision-multipedido-ronda). */
 export type TareaCargada = 'surtido' | 'revision' | 'facturacion';
 
 export type ToastData = { id: number; kind: ToastKind; title: string; message: string };
@@ -58,22 +58,22 @@ type Store = {
   /** Lee en voz alta (si el navegador tiene voz) y deja el subtítulo. Quien llama decide si se debe leer. */
   leer: (texto: string) => void;
 
-  /* ---- Revisión multipedido (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md) ---- */
+  /* ---- Revisión de la ronda, tarea 34 (SDD 2026-11-30-revision-multipedido-ronda) ---- */
   tarea: TareaCargada;
   /** Revisión de la ronda: sus pedidos en el orden del surtido, con lo revisado del pedido en curso. */
   revision: RevisionState | null;
   dispatchRevision: Dispatch<RevisionAction>;
-  /** Intent revisión · R1: al finalizar el surtido queda cargada la revisión de la misma ronda. */
+  /** Tarea de revisión después del surtido de la ronda: queda cargada la revisión de la misma ronda. */
   cargarRevision: (r: Ronda) => void;
-  /** Intent revisión · R8: al terminar el último pedido, la asignación muestra la siguiente tarea de la cola. */
+  /** Al terminar el último pedido, la asignación muestra la siguiente tarea de la cola. */
   terminarRevision: () => void;
 
-  /* ---- Facturación y embarque de la ronda, tarea 35 (propuesta sin spec: R18–R27) ---- */
+  /* ---- Empaque de la ronda, tarea 35 (SDD 2026-11-30-empaque-ronda-multipedido) ---- */
   facturacion: FacturacionState | null;
   dispatchFacturacion: Dispatch<FacturacionAction>;
-  /** Intent revisión · R18: al cerrar la revisión de la ronda queda cargada la tarea 35 de la misma ronda. */
+  /** Tarea de empacar después de la revisión de la ronda: queda cargada la tarea 35 de la misma ronda. */
   cargarFacturacion: (rev: RevisionState) => void;
-  /** Intent revisión · R27: al terminar el último pedido, la asignación muestra la siguiente tarea de la cola. */
+  /** Cierre de la tarea de empacar de la ronda: la asignación muestra la siguiente tarea de la cola. */
   terminarFacturacion: () => void;
 };
 
@@ -146,7 +146,9 @@ export function AppStoreProvider({ children, semilla }: { children: ReactNode; s
   }, [cargarSiguienteTarea]);
 
   const cargarFacturacion = useCallback((rev: RevisionState) => {
-    dispatchFacturacion({ type: 'cargar', estado: facturacionDesdeRevision(rev, PRECIOS, datosFactura(), FACTURACION_BASE) });
+    // SDD 2026-12-02-division-factura-hh · Tarea de empacar después de la revisión de la división (folios TENF-1301…).
+    const base = rev.division ? FACTURACION_BASE_DIVISION : FACTURACION_BASE;
+    dispatchFacturacion({ type: 'cargar', estado: facturacionDesdeRevision(rev, PRECIOS, datosFactura(), base) });
     setTarea('facturacion');
   }, []);
 

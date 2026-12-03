@@ -9,9 +9,22 @@
  */
 import { estadoInicial, type PartidaPedido, type Pedido, type RondaState } from '../domain/ronda';
 import type { Semilla } from '../store/AppStore';
-import { revisionDesdeRonda, type PedidoRevision, type RevisionState } from '../domain/revision';
-import { facturacionDesdeRevision, facturacionReducer, type Embarque, type FacturacionState } from '../domain/facturacion';
-import { EMBARQUE_OTRA_DIRECCION, EMBARQUE_PREVIO_B, FACTURACION_BASE, PRECIOS, datosFactura } from '../mocks/facturacion';
+import { revisionDeDivision, revisionDesdeRonda, type PedidoRevision, type RevisionState } from '../domain/revision';
+import { facturacionDesdeRevision, facturacionReducer, type Embarque, type FacturacionState, type PedidoFacturacion } from '../domain/facturacion';
+import {
+  EMBARQUE_880,
+  EMBARQUE_885,
+  EMBARQUE_COMENTARIO_LARGO,
+  EMBARQUE_OTRA_DIRECCION,
+  EMBARQUE_PREVIO_B,
+  EMBARQUE_SIN_COMENTARIO,
+  FACTURACION_BASE,
+  FACTURACION_BASE_DIVISION,
+  PRECIOS,
+  SUCURSAL_12,
+  datosFactura,
+} from '../mocks/facturacion';
+import { DIVISION } from '../mocks/ronda';
 
 type Retoque = (p: PartidaPedido) => PartidaPedido;
 
@@ -171,11 +184,31 @@ const tareas = (s: Omit<Semilla, 'etapa'> = {}): Semilla => ({ etapa: 'tareas', 
 const surtido = (s: Omit<Semilla, 'etapa'> = {}): Semilla => ({ etapa: 'surtido', ...s });
 
 /* ------------------------------------------------------------------ *
- * Revisión multipedido (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md)
+ * Revisión de la ronda, tarea 34 (SDD 2026-11-30-revision-multipedido-ronda)
  * ------------------------------------------------------------------ */
 
 /** G-500 surtida completa: A · 1001, B · 1002 y C · 1003. */
 const rondaSurtida = () => retocar(base(), { 0: completar, 1: completar, 2: completar });
+
+/** La petición de traspaso de los ejemplos va a la sucursal 12. */
+const PETICION = { traspaso: true, cliente: { id: '12', nombre: 'Sucursal 12' }, destino: SUCURSAL_12 };
+
+/**
+ * G-510 de la spec: el pedido de cliente 1011 (A, del 48213) y la petición de traspaso 147796 (B, destino sucursal 12),
+ * los dos surtidos (con las partidas de A y B de la G-500).
+ */
+const rondaG510 = (): RondaState => {
+  const s = rondaSurtida();
+  const [a, b] = s.ronda.pedidos;
+  return { ...s, ronda: { id: 'G-510', pedidos: [{ ...a, id: '1011' }, { ...b, id: '147796', ...PETICION }] } };
+};
+
+/** G-520 de la spec: la petición de traspaso 147800 (A) y el pedido 1021 (B) del 51077, los dos surtidos. */
+const rondaG520 = (): RondaState => {
+  const s = rondaSurtida();
+  const [a, b] = s.ronda.pedidos;
+  return { ...s, ronda: { id: 'G-520', pedidos: [{ ...a, id: '147800', ...PETICION }, { ...b, id: '1021' }] } };
+};
 
 type RetoqueRevision = (p: PedidoRevision) => PedidoRevision;
 
@@ -197,8 +230,13 @@ const revisadoSolo = (hechos: Record<string, number>): RetoqueRevision => (p) =>
   ...p,
   partidas: p.partidas.map((x) => ({ ...x, revisado: hechos[x.codigo] ?? 0 })),
 });
+/** Todas las piezas negadas en el gestor de discrepancias (falta finalizar). */
+const todoNegado: RetoqueRevision = (p) => ({
+  ...p,
+  partidas: p.partidas.map((x) => ({ ...x, revisado: 0, negacion: { tipo: 'negado', motivo: 'Sin existencia' } })),
+});
 
-/** Semilla de revisión: la ronda surtida, su revisión cargada y la bandera de revisión multipedido activa. */
+/** Semilla de revisión: la ronda surtida, su revisión cargada y las banderas de la revisión de la ronda activas. */
 const revision = (rev: RevisionState, etapa: 'tareas' | 'revision', simulacion: Semilla['simulacion'] = {}, ronda = rondaSurtida()): Semilla => ({
   etapa,
   ronda,
@@ -206,87 +244,136 @@ const revision = (rev: RevisionState, etapa: 'tareas' | 'revision', simulacion: 
   simulacion: { revisionMultipedidoEnHH: true, ...simulacion },
 });
 
+/** A solo le falta escanear 1365800 (1 pieza). */
+const aCasi = () => revisionDe(rondaSurtida(), { 0: revisadoMenos({ '1365800': 0 }) });
+
 const ESCENARIOS_REVISION: Record<string, Semilla> = {
-  // R1: C le falta 2010000 (misceláneo): al capturarlo, la ronda se completa y se finaliza.
+  // C le falta 2010000 (misceláneo): al capturarlo, la ronda se completa y se finaliza.
   'revision-fin-surtido': surtido({ ronda: rondaAlFilo(), simulacion: { revisionMultipedidoEnHH: true } }),
   'revision-tareas': revision(revisionDe(rondaSurtida()), 'tareas'),
   revision: revision(revisionDe(rondaSurtida()), 'revision'),
-  // R7: a A solo le falta escanear 1365800.
-  'revision-a-casi': revision(revisionDe(rondaSurtida(), { 0: revisadoMenos({ '1365800': 0 }) }), 'revision'),
-  // R8: A y B ya revisados; a C le falta 2010000 (simplificada).
+  'revision-a-casi': revision(aCasi(), 'revision'),
+  // A y B ya revisados; a C le falta 2010000 (simplificada).
   'revision-c-ultimo': revision(revisionDe(rondaSurtida(), { 0: finalizado, 1: finalizado, 2: revisadoMenos({ '2010000': 0 }) }), 'revision'),
-  // R9 y R10: A ya revisado; B lleva 2 de 5 de 0486600.
+  // A ya revisado; B lleva 2 de 5 de 0486600.
   'revision-retomar': revision(revisionDe(rondaSurtida(), { 0: finalizado, 1: revisadoSolo({ '0486600': 2 }) }), 'revision'),
-  // R4 y R5: B se retiró durante el surtido.
+  // A ya revisado y el usuario salió en el aviso "Pedido A revisado".
+  'revision-salir-aviso': revision(revisionDe(rondaSurtida(), { 0: finalizado }), 'tareas'),
+  // B se retiró durante el surtido.
   'revision-sin-b': revision(revisionDe(soloPedidos(rondaSurtida(), [0, 2])), 'tareas', {}, soloPedidos(rondaSurtida(), [0, 2])),
-  // R5: B se negó completo en el surtido.
+  // B se negó completo en el surtido.
   'revision-b-negado': revision(
     revisionDe(retocar(rondaSurtida(), { 1: negarTodo })),
     'tareas',
     {},
     retocar(rondaSurtida(), { 1: negarTodo }),
   ),
-  // R16: A sin promoción, con 0486600 en 8 de 11 y 1365800 en 0.
+  // A sin promoción, con 0486600 en 8 de 11 y 1365800 en 0.
   'revision-discrepancias': revision(
     revisionDe(retocar(rondaSurtida(), { 0: sinPromocion }), { 0: revisadoMenos({ '0486600': 8, '1365800': 0 }) }),
     'revision',
   ),
-  // R16: el Kit afinación de A (0486600 + 2389475) con 0486600 en 5 de 11.
+  // El Kit afinación de A (0486600 + 2389475) con 0486600 en 5 de 11.
   'revision-promocion': revision(revisionDe(rondaSurtida(), { 0: revisadoMenos({ '0486600': 5 }) }), 'revision'),
-  // R16: B corporativo con orden de compra, con 2 de 5 de 0486600 revisadas.
+  // B corporativo con orden de compra, con 2 de 5 de 0486600 revisadas; A ya revisado.
   'revision-corporativo': revision(
     revisionDe(conPedido(rondaSurtida(), 1, { corporativoOC: true }), { 0: finalizado, 1: revisadoSolo({ '0486600': 2 }) }),
     'revision',
   ),
-  // R17: falla la red al finalizar A la primera vez.
-  'revision-falla-red': revision(revisionDe(rondaSurtida(), { 0: revisadoMenos({ '1365800': 0 }) }), 'revision', { fallaFinalizarRevision: '1001' }),
-  // R3: sin la bandera de revisión multipedido.
+  // C corporativo con 1 de 3 de 0486600 revisada; A y B ya revisados.
+  'revision-corporativo-ultimo': revision(
+    revisionDe(conPedido(rondaSurtida(), 2, { corporativoOC: true }), { 0: finalizado, 1: finalizado, 2: revisadoSolo({ '0486600': 1 }) }),
+    'revision',
+  ),
+  'revision-falla-red': revision(aCasi(), 'revision', { fallaFinalizarRevision: '1001' }),
+  'revision-error-servidor': revision(aCasi(), 'revision', { errorServidorRevision: '1001' }),
+  'revision-falla-abrir': revision(aCasi(), 'revision', { fallaAbrirSiguienteRevision: '1002' }),
+  // Banderas de la revisión de la ronda.
   'revision-sin-bandera': revision(revisionDe(rondaSurtida()), 'tareas', { revisionMultipedidoEnHH: false }),
-  // R2
+  'revision-solo-multipedido': revision(revisionDe(rondaSurtida()), 'tareas', { revisionIndependienteEnHH: false }),
+  'revision-bandera-guardada': revision(revisionDe(rondaSurtida()), 'tareas', { consultaBanderaRevisionRonda: 'falla-con-guardado' }),
+  'revision-bandera-nunca': revision(revisionDe(rondaSurtida()), 'tareas', { consultaBanderaRevisionRonda: 'falla-sin-guardado' }),
   'revision-no-surtida': revision(revisionDe(rondaSurtida()), 'tareas', { revisionNoSurtida: true }),
-  'revision-iniciada-en-otro': revision(revisionDe(rondaSurtida()), 'tareas', { revisionIniciadaEnOtro: true }),
+  // Pedidos cancelados después del surtido.
+  'revision-cancelado-mitad': revision(aCasi(), 'revision', { canceladosRevision: ['1002'] }),
+  'revision-cancelado-ultimo': revision(revisionDe(rondaSurtida(), { 0: finalizado, 1: revisadoMenos({ '0486600': 4 }) }), 'revision', {
+    canceladosRevision: ['1003'],
+  }),
+  'revision-cancelado-al-abrir': revision(revisionDe(rondaSurtida()), 'tareas', { canceladosRevision: ['1001'] }),
+  'revision-cancelado-al-retomar': revision(revisionDe(rondaSurtida(), { 0: finalizado, 1: finalizado }), 'tareas', { canceladosRevision: ['1003'] }),
+  // Todas las piezas negadas en la revisión (sin promoción, para que no la bloquee).
+  'revision-negado-a': revision(revisionDe(retocar(rondaSurtida(), { 0: sinPromocion }), { 0: todoNegado }), 'revision'),
+  'revision-negado-c': revision(revisionDe(retocar(rondaSurtida(), { 2: sinPromocion }), { 0: finalizado, 1: finalizado, 2: todoNegado }), 'revision'),
+  // Pedidos finalizados en Exodus Sucursales.
+  'revision-finalizado-sucursales': revision(aCasi(), 'revision', { revisionFinalizadaEnSucursales: ['1001'] }),
+  'revision-todo-sucursales': revision(aCasi(), 'revision', { revisionFinalizadaEnSucursales: ['1001', '1002', '1003'] }),
+  // G-510: el pedido 1011 (A) casi revisado y la petición de traspaso 147796 (B).
+  'revision-g510': revision(revisionDe(rondaG510(), { 0: revisadoMenos({ '1365800': 0 }) }), 'revision', {}, rondaG510()),
 };
 
 /* ------------------------------------------------------------------ *
- * Facturación y embarque de la ronda, tarea 35 (propuesta sin spec: R18–R27)
+ * Empaque de la ronda, tarea 35 (SDD 2026-11-30-empaque-ronda-multipedido)
  * ------------------------------------------------------------------ */
 
 /** Revisión de la G-500 cerrada: A, B y C revisados completos. */
 const revisionCerrada = () => revisionDe(rondaSurtida(), { 0: finalizado, 1: finalizado, 2: finalizado });
+const revisionCerradaG510 = () => revisionDe(rondaG510(), { 0: finalizado, 1: finalizado });
+const revisionCerradaG520 = () => revisionDe(rondaG520(), { 0: finalizado, 1: finalizado });
 
-/** Tarea 35 recién cargada de la G-500 cerrada (con embarques previos de la sucursal y entregas distintas, opcionales). */
-function facturacionDe(embarques: Embarque[] = [], entregas: Record<string, string> = {}): FacturacionState {
-  return facturacionDesdeRevision(revisionCerrada(), PRECIOS, datosFactura(entregas), { ...FACTURACION_BASE, embarques });
+/** Tarea 35 recién cargada de una revisión cerrada (con embarques previos de la sucursal y entregas distintas, opcionales). */
+function facturacionDeRev(rev: RevisionState, embarques: Embarque[] = [], entregas: Record<string, string> = {}): FacturacionState {
+  return facturacionDesdeRevision(rev, PRECIOS, datosFactura(entregas), { ...FACTURACION_BASE, embarques });
 }
+const facturacionDe = (embarques: Embarque[] = [], entregas: Record<string, string> = {}) => facturacionDeRev(revisionCerrada(), embarques, entregas);
 
 const facturar = (s: FacturacionState, timbrada = true) => facturacionReducer(s, { type: 'facturar', timbrada });
 const embarcar = (s: FacturacionState, paqueteria = 'PAQUETERIA INTERNA', comentario = 'Entregar en almacén de recepción') =>
   facturacionReducer(s, { type: 'crearEmbarque', paqueteria, comentario });
-/** A facturado y embarcado (147707), B facturado y embarcado (147708): queda C. */
+/** El pedido en curso, facturado y en un embarque nuevo. */
+const facturadoYEmbarcado = (s: FacturacionState, paqueteria?: string) => embarcar(facturar(s), paqueteria);
+/** A facturado y embarcado (881), B facturado y embarcado (882): queda C. */
 const AyBEmbarcados = (s: FacturacionState) => embarcar(facturar(embarcar(facturar(s))), 'ESTAFETA', 'Recibe compras');
+/** El pedido en curso se dejó para Exodus Sucursales a mitad del recorrido. */
+const mandado = (s: FacturacionState) => facturacionReducer(s, { type: 'mandarASucursales' });
+/** Cambia el estado de un pedido del empaque. */
+const conEstado = (s: FacturacionState, id: string, estado: PedidoFacturacion['estado']): FacturacionState => ({
+  ...s,
+  pedidos: s.pedidos.map((p) => (p.id === id ? { ...p, estado } : p)),
+});
 
 /** Semilla de la tarea 35: la ronda surtida, la revisión cerrada y las banderas de revisión y facturación activas. */
-const fac = (st: FacturacionState, etapa: 'tareas' | 'facturacion', simulacion: Semilla['simulacion'] = {}): Semilla => ({
+const fac = (
+  st: FacturacionState,
+  etapa: 'tareas' | 'facturacion',
+  simulacion: Semilla['simulacion'] = {},
+  ronda = rondaSurtida(),
+  rev = revisionCerrada(),
+): Semilla => ({
   etapa,
-  ronda: rondaSurtida(),
-  revision: revisionCerrada(),
+  ronda,
+  revision: rev,
   facturacion: st,
   simulacion: { revisionMultipedidoEnHH: true, facturacionEnHH: true, ...simulacion },
 });
+const facG510 = (st: FacturacionState, etapa: 'tareas' | 'facturacion', simulacion: Semilla['simulacion'] = {}) =>
+  fac(st, etapa, simulacion, rondaG510(), revisionCerradaG510());
+
+/** Una tarea 35 de un solo pedido (1001), sin ronda. */
+const revisionPedidoSolo = () => revisionDe(soloPedidos(rondaSurtida(), [0]), { 0: finalizado });
 
 const ESCENARIOS_FACTURACION: Record<string, Semilla> = {
-  // R18: A y B revisados; a C le falta 2010000. Al cerrar C queda cargada la tarea 35 de la G-500.
+  // A y B revisados; a C le falta 2010000. Al cerrar C queda cargada la tarea 35 de la G-500.
   'facturacion-desde-revision': revision(
     revisionDe(rondaSurtida(), { 0: finalizado, 1: finalizado, 2: revisadoMenos({ '2010000': 0 }) }),
     'revision',
     { facturacionEnHH: true },
   ),
-  // R18: B es un traspaso: se revisa, pero a la tarea 35 solo entran A y C (pedidos de cliente).
+  // B es una petición de traspaso: se revisa como un pedido más y entra a la tarea 35 en el orden de su letra.
   'facturacion-con-traspaso': revision(
-    revisionDe(conPedido(rondaSurtida(), 1, { traspaso: true }), { 0: finalizado, 1: finalizado, 2: revisadoMenos({ '2010000': 0 }) }),
+    revisionDe(conPedido(rondaSurtida(), 1, { id: '147796', ...PETICION }), { 0: finalizado, 1: finalizado, 2: revisadoMenos({ '2010000': 0 }) }),
     'revision',
     {},
-    conPedido(rondaSurtida(), 1, { traspaso: true }),
+    conPedido(rondaSurtida(), 1, { id: '147796', ...PETICION }),
   ),
   // Recorrido completo desde el fin del surtido: surtido → revisión → facturación y embarque.
   'flujo-completo': surtido({ ronda: rondaAlFilo(), simulacion: { revisionMultipedidoEnHH: true, facturacionEnHH: true } }),
@@ -296,26 +383,182 @@ const ESCENARIOS_FACTURACION: Record<string, Semilla> = {
   'facturacion-sin-timbrar': fac(facturacionDe(), 'facturacion', { facturaSinTimbrar: ['1001'] }),
   'facturacion-impresora-no-configurada': fac(facturar(facturacionDe()), 'facturacion', { impresora: 'no-configurada' }),
   'facturacion-impresora-sin-conexion': fac(facturar(facturacionDe()), 'facturacion', { impresora: 'sin-conexion' }),
-  // R25: A facturada, sin embarques activos → "Nuevo embarque".
+  // A facturada, sin embarques activos → "Nuevo embarque".
   'embarque-nuevo': fac(facturar(facturacionDe()), 'facturacion'),
-  // R25: 48213 tiene un embarque activo en OTRA dirección: no es compatible con A → "Nuevo embarque".
+  // 48213 tiene un embarque activo en OTRA dirección: no es compatible con A → "Nuevo embarque".
   'embarque-otra-direccion': fac(facturar(facturacionDe([EMBARQUE_OTRA_DIRECCION])), 'facturacion'),
-  // R25: B tiene un embarque activo previo en su dirección → "Agregar embarque".
-  'embarque-previo-b': fac(facturar(embarcar(facturar(facturacionDe([EMBARQUE_PREVIO_B])))), 'facturacion'),
-  // R25, R27: A y B embarcados; C (mismo cliente y dirección que A) facturada: se agrega al embarque de A y cierra.
+  // A en el 881; B facturado y 51077 con el embarque 870 activo en su dirección → solo se ofrece el 870.
+  'embarque-previo-b': fac(facturar(facturadoYEmbarcado(facturacionDe([EMBARQUE_PREVIO_B]))), 'facturacion'),
+  // A (881) y B (882) embarcados; C (mismo cliente y dirección que A) facturada: se agrega al 881 y cierra.
   'embarque-c-mismo-cliente': fac(facturar(AyBEmbarcados(facturacionDe())), 'facturacion'),
-  // R26: la liga de A al embarque falla la primera vez.
+  // A en el embarque nuevo 882 de ESTAFETA y B en el 883; C facturada: el 882 no es compatible.
+  'embarque-paqueteria-distinta': fac(
+    facturar(facturadoYEmbarcado(facturadoYEmbarcado({ ...facturacionDe(), siguienteEmbarque: 882 }, 'ESTAFETA'))),
+    'facturacion',
+  ),
+  // La liga de A al embarque falla la primera vez.
   'embarque-falla-ligar': fac(facturar(facturacionDe()), 'facturacion', { fallaLigarEmbarque: '1001' }),
-  // R27: A embarcado y B facturado sin embarque: al retomar desde Tareas se abre B en "Continuar a embarque".
-  'facturacion-retomar': fac(facturar(embarcar(facturar(facturacionDe()))), 'tareas'),
-  // R20
+  // A embarcado y B facturado sin embarque: al retomar desde Tareas se abre B en "Continuar a embarque".
+  'facturacion-retomar': fac(facturar(facturadoYEmbarcado(facturacionDe())), 'tareas'),
+  // A embarcado y B abierto sin factura (para "Cancelar" y volver a aceptar).
+  'facturacion-b-abierto': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion'),
+  // A ligado al 881 y el usuario salió en el aviso de paso.
+  'facturacion-salir-aviso': fac(facturadoYEmbarcado(facturacionDe()), 'tareas'),
+  // Banderas.
   'facturacion-sin-bandera': fac(facturacionDe(), 'tareas', { facturacionEnHH: false }),
+  'facturacion-sin-bandera-ronda': fac(facturacionDe(), 'tareas', { facturacionRondaEnHH: false }),
+  'facturacion-bandera-guardada': fac(facturacionDe(), 'tareas', { consultaBanderaFacturacionRonda: 'falla-con-guardado' }),
+  'facturacion-bandera-nunca': fac(facturacionDe(), 'tareas', { consultaBanderaFacturacionRonda: 'falla-sin-guardado' }),
+  'facturacion-pedido-solo': fac(facturacionDeRev(revisionPedidoSolo()), 'tareas', { facturacionRondaEnHH: false }, soloPedidos(rondaSurtida(), [0]), revisionPedidoSolo()),
   'facturacion-concluida-en-otro': fac(facturacionDe(), 'tareas', { facturacionConcluidaEnOtro: true }),
+  // Petición de traspaso en la ronda (G-510 y G-520).
+  'facturacion-g510': facG510(facturacionDeRev(revisionCerradaG510()), 'tareas'),
+  'facturacion-g520': fac(facturacionDeRev(revisionCerradaG520()), 'tareas', {}, rondaG520(), revisionCerradaG520()),
+  'facturacion-g510-peticion-cancelada': facG510(facturacionDeRev(revisionCerradaG510()), 'tareas', { peticionesNoEmpacables: ['147796'] }),
+  'facturacion-g510-peticion-al-llegar': facG510(facturar(facturacionDeRev(revisionCerradaG510())), 'facturacion', { peticionesNoEmpacables: ['147796'] }),
+  // Pedido cancelado o retenido.
+  'facturacion-cancelado': fac(facturar(facturacionDe()), 'facturacion', { canceladosEmpaque: ['1002'] }),
+  'facturacion-retenido': fac(facturar(facturacionDe()), 'facturacion', { retenidosEmpaque: ['1002'] }),
+  'facturacion-retenido-al-confirmar': fac(facturacionDe(), 'tareas', { retenidosEmpaque: ['1002'] }),
+  'facturacion-retenido-liberado': fac(facturadoYEmbarcado(conEstado(facturadoYEmbarcado(facturacionDe()), '1002', 'retenido')), 'tareas'),
+  // Pedido que no se puede facturar al confirmar ("Tarea incompleta" genérico).
+  'facturacion-no-empacable': fac(facturacionDe(), 'tareas', { causaAlConfirmar: { '1002': 'existencia' } }),
+  'facturacion-no-empacable-retomada': fac(facturadoYEmbarcado(facturacionDe()), 'tareas', { causaAlConfirmar: { '1002': 'existencia' } }),
+  // Permiso de facturar.
+  'facturacion-sin-permiso': fac(facturacionDe(), 'tareas', { sinPermisoFacturar: true }),
+  'facturacion-sin-permiso-existencia': fac(facturacionDe(), 'tareas', { sinPermisoFacturar: true, causaAlConfirmar: { '1002': 'existencia' } }),
+  'facturacion-sin-permiso-retomar': fac(facturar(facturadoYEmbarcado(facturacionDe())), 'tareas', { sinPermisoFacturar: true }),
+  'facturacion-permiso-retirado': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion', { permisoRetiradoEn: '1002' }),
+  // Causa que aparece al generar, a mitad del recorrido.
+  'facturacion-direccion-fiscal': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion', { causaAlGenerar: { '1002': 'direccion-fiscal' } }),
+  'facturacion-existencia-al-generar': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion', { causaAlGenerar: { '1002': 'existencia' } }),
+  'facturacion-pue': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion', { causaAlGenerar: { '1002': 'pue-por-definir' } }),
+  'facturacion-causa-ultimo': fac(AyBEmbarcados(facturacionDe()), 'facturacion', { causaAlGenerar: { '1003': 'existencia' } }),
+  // Pedidos embarcados en Exodus Sucursales.
+  'facturacion-embarcado-durante': fac(facturar(facturacionDe()), 'facturacion', { embarcadosEnSucursales: { '1002': '880' } }),
+  'facturacion-embarcado-pantalla': fac(facturadoYEmbarcado(facturacionDe()), 'facturacion', { embarcadosEnSucursales: { '1002': '880' } }),
+  'facturacion-embarcado-pausa': fac(facturadoYEmbarcado(facturacionDe()), 'tareas', { embarcadosEnSucursales: { '1002': '880' } }),
+  'facturacion-ultimo-embarcado-sucursales': fac(AyBEmbarcados(facturacionDe()), 'tareas', { embarcadosEnSucursales: { '1003': '880' } }),
+  // Retomar con B dejado para Exodus Sucursales a mitad del recorrido.
+  'facturacion-mandado-facturado': fac(mandado(facturadoYEmbarcado(facturacionDe())), 'tareas', { facturadosEnSucursales: { '1002': 'TENF-1260' } }),
+  'facturacion-mandado-facturable': fac(mandado(facturadoYEmbarcado(facturacionDe())), 'tareas'),
+  'facturacion-mandado-sigue': fac(mandado(facturadoYEmbarcado(facturacionDe())), 'tareas', { causaAlGenerar: { '1002': 'existencia' } }),
+  // A en el 881, B dejado para Exodus Sucursales y C facturada: C cierra sin "Factura y embarque finalizados".
+  'embarque-cierre-con-mandado': fac(facturar(mandado(facturadoYEmbarcado(facturacionDe()))), 'facturacion'),
+};
+
+/* ------------------------------------------------------------------ *
+ * Ajustes de impresión y embarque existente (SDD 2026-12-02-ajustes-impresion-embarque-hh)
+ * ------------------------------------------------------------------ */
+
+/** Embarques 885 y 880 del cliente 48213 sembrados en ese orden: la HH los lista del más viejo al más nuevo. */
+const CON_880_Y_885 = [EMBARQUE_885, EMBARQUE_880];
+
+const ESCENARIOS_AJUSTES: Record<string, Semilla> = {
+  // Impresión de la factura según la configuración de la sucursal.
+  'impresion-apagada': fac(facturacionDe(), 'facturacion', { impresionFactura: 'apagada' }),
+  'impresion-apagada-sin-timbrar': fac(facturacionDe(), 'facturacion', { impresionFactura: 'apagada', facturaSinTimbrar: ['1001'] }),
+  'impresion-apagada-retomar': fac(facturar(facturacionDe()), 'tareas', { impresionFactura: 'apagada' }),
+  'impresion-apagada-sin-impresora': fac(facturacionDe(), 'facturacion', { impresionFactura: 'apagada', impresora: 'no-configurada' }),
+  'impresion-sin-consultar': fac(facturacionDe(), 'facturacion', { impresionFactura: 'falla-consulta' }),
+  'impresion-sin-alta': fac(facturacionDe(), 'facturacion', { impresionFactura: 'sin-alta' }),
+  // A facturada; 48213 tiene los embarques compatibles 880 (más viejo) y 885. B ya se embarcó en Exodus Sucursales,
+  // así que después de A sigue C, del mismo cliente: ahí se ve lo que quedó guardado en el embarque.
+  'embarque-existente': fac(facturar(facturacionDe(CON_880_Y_885)), 'facturacion', { embarcadosEnSucursales: { '1002': '870' } }),
+  'embarque-existente-falla': fac(facturar(facturacionDe(CON_880_Y_885)), 'facturacion', { fallaLigarEmbarque: '1001' }),
+  // Embarques creados en Exodus Sucursales: el 886 sin comentario y el 887 con más de 50 caracteres.
+  'embarque-comentarios-previos': fac(facturar(facturacionDe([EMBARQUE_SIN_COMENTARIO, EMBARQUE_COMENTARIO_LARGO])), 'facturacion'),
+};
+
+/* ------------------------------------------------------------------ *
+ * Pedido dividido, tareas 34 y 35 (SDD 2026-12-02-division-factura-hh)
+ * ------------------------------------------------------------------ */
+
+/** La división 2001, 2002 y 2003 del cliente 48213, surtida completa. */
+const divisionSurtida = (): RondaState => retocar(estadoInicial(DIVISION), { 0: completar, 1: completar, 2: completar });
+
+/** Su revisión, con retoque opcional de lo revisado por pedido (índice). */
+const revisionDivision = (cambios: Record<number, RetoqueRevision> = {}): RevisionState => {
+  const r = revisionDeDivision(divisionSurtida().ronda);
+  return { ...r, pedidos: r.pedidos.map((p, i) => (cambios[i] ? cambios[i](p) : p)) };
+};
+
+/** Banderas de la división encendidas; las de la ronda multipedido no cuentan para el pedido dividido. */
+const SIM_DIVISION: Semilla['simulacion'] = {
+  origenRonda: 'factura-dividida',
+  divisionFacturaEnHH: true,
+  revisionIndependienteEnHH: true,
+  facturacionEnHH: true,
+};
+
+const revDivision = (rev: RevisionState, etapa: 'tareas' | 'revision', simulacion: Semilla['simulacion'] = {}): Semilla => ({
+  etapa,
+  ronda: divisionSurtida(),
+  revision: rev,
+  simulacion: { ...SIM_DIVISION, ...simulacion },
+});
+
+/** Todo revisado salvo 5503115 (misceláneo de 2002): al capturarlo se ofrece finalizar. */
+const divisionCasi = () => revisionDivision({ 0: revisadoMenos(), 1: revisadoMenos({ '5503115': 0 }), 2: revisadoMenos() });
+/** La revisión de la división terminada en la HH. */
+const divisionRevisada = () => revisionDivision({ 0: finalizado, 1: finalizado, 2: finalizado });
+
+/** Tarea 35 de la división recién cargada (folios TENF-1301… y embarque 890). */
+const facturacionDivision = (embarques: Embarque[] = []): FacturacionState =>
+  facturacionDesdeRevision(divisionRevisada(), PRECIOS, datosFactura(), { ...FACTURACION_BASE_DIVISION, embarques });
+/** Las tres facturas de la división generadas. */
+const divisionFacturada = (embarques: Embarque[] = []): FacturacionState => {
+  let s = facturacionDivision(embarques);
+  for (const p of s.pedidos) s = facturacionReducer(s, { type: 'facturarPedido', pedidoId: p.id, timbrada: true });
+  return s;
+};
+
+const facDivision = (st: FacturacionState, etapa: 'tareas' | 'facturacion', simulacion: Semilla['simulacion'] = {}): Semilla => ({
+  etapa,
+  ronda: divisionSurtida(),
+  revision: divisionRevisada(),
+  facturacion: st,
+  simulacion: { ...SIM_DIVISION, ...simulacion },
+});
+
+const ESCENARIOS_DIVISION: Record<string, Semilla> = {
+  // Revisión (34).
+  'division-revision-tareas': revDivision(revisionDivision(), 'tareas'),
+  'division-revision': revDivision(revisionDivision(), 'revision'),
+  'division-revision-casi': revDivision(divisionCasi(), 'revision'),
+  'division-revision-sin-red': revDivision(divisionCasi(), 'revision', { fallaFinalizarRevision: DIVISION.id }),
+  'division-revision-no-surtida': revDivision(revisionDivision(), 'tareas', { revisionNoSurtida: true }),
+  // Banderas de la sucursal.
+  'division-sin-bandera': revDivision(revisionDivision(), 'tareas', { divisionFacturaEnHH: false }),
+  'division-solo-bandera': revDivision(revisionDivision(), 'tareas', { revisionIndependienteEnHH: false }),
+  'division-banderas-ronda': revDivision(revisionDivision(), 'tareas', {
+    divisionFacturaEnHH: false,
+    revisionMultipedidoEnHH: true,
+    facturacionRondaEnHH: true,
+  }),
+  'division-bandera-guardada': revDivision(revisionDivision(), 'tareas', { consultaBanderaDivision: 'falla-con-guardado' }),
+  'division-bandera-nunca': revDivision(revisionDivision(), 'tareas', { consultaBanderaDivision: 'falla-sin-guardado' }),
+  // Un pedido solo (1001) con la revisión independiente y sin la bandera de división: se revisa como hoy.
+  'division-pedido-solo': revision(revisionDe(soloPedidos(rondaSurtida(), [0])), 'tareas', { divisionFacturaEnHH: false }, soloPedidos(rondaSurtida(), [0])),
+  // Facturación y embarque (35).
+  'division-facturacion-tareas': facDivision(facturacionDivision(), 'tareas'),
+  'division-facturacion': facDivision(facturacionDivision(), 'facturacion'),
+  'division-falla-tercera': facDivision(facturacionDivision(), 'facturacion', { fallaGenerarFactura: '2003' }),
+  'division-sin-timbrar': facDivision(facturacionDivision(), 'facturacion', { facturaSinTimbrar: ['2002'] }),
+  'division-no-facturable': facDivision(facturacionDivision(), 'tareas', { causaAlConfirmar: { '2002': 'existencia' } }),
+  'division-sin-facturacion': facDivision(facturacionDivision(), 'tareas', { facturacionEnHH: false }),
+  'division-retomar': facDivision(divisionFacturada(), 'tareas'),
+  'division-embarque-nuevo': facDivision(divisionFacturada(), 'facturacion'),
+  'division-embarque-existente': facDivision(divisionFacturada(CON_880_Y_885), 'facturacion'),
+  'division-falla-ligar': facDivision(divisionFacturada(), 'facturacion', { fallaLigarEmbarque: '2001' }),
+  'division-impresion-apagada': facDivision(facturacionDivision(), 'facturacion', { impresionFactura: 'apagada' }),
 };
 
 export const ESCENARIOS: Record<string, Semilla> = {
   ...ESCENARIOS_REVISION,
   ...ESCENARIOS_FACTURACION,
+  ...ESCENARIOS_AJUSTES,
+  ...ESCENARIOS_DIVISION,
   /* ---- Toma de tarea y Detalle de la ronda ---- */
   tareas: tareas(),
   // "dos pedidos, 101 y 102": la spec usa otros folios en este escenario.

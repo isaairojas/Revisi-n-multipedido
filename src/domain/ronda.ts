@@ -35,6 +35,9 @@ import { RONDA_INICIAL } from '../mocks/ronda';
 
 export type Cliente = { id: string; nombre: string };
 
+/** Sucursal destino de una petición de traspaso: número y dirección. */
+export type SucursalDestino = { id: string; direccion: string };
+
 /** [Planta, Pasillo, Torre, Nivel] — mismo orden que el detalle de Revision-HH-v2. */
 export type Ubicacion = [string, string, string, string];
 
@@ -92,8 +95,14 @@ export type Pedido = {
   partidas: PartidaPedido[];
   /** Corporativo con orden de compra: no permite negar y, si queda incompleto, se saca de la ronda. */
   corporativoOC?: boolean;
-  /** Traspaso entre sucursales: no se factura en la tarea 35 (propuesta de revisión multipedido, R18). */
+  /**
+   * Petición de traspaso entre sucursales: se revisa y se empaca como un pedido más de la ronda, en el orden de su
+   * letra, pero genera traspaso y no se factura (SDD 2026-11-30-revision-multipedido-ronda · Petición de traspaso en la
+   * revisión de la ronda; 2026-11-30-empaque-ronda-multipedido · Recorrido del empaque de la ronda).
+   */
   traspaso?: boolean;
+  /** Sucursal destino de la petición de traspaso ("Datos del traspaso"). */
+  destino?: SucursalDestino;
   /**
    * Letra del contenedor (A, B, C…), asignada por su lugar al tomar la ronda. No cambia si otro pedido sale
    * de la ronda: el contenedor físico sigue siendo el mismo.

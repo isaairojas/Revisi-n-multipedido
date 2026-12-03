@@ -1,15 +1,13 @@
 /**
- * Modales de la revisión (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md).
+ * Modales de la revisión de la ronda (SDD 2026-11-30-revision-multipedido-ronda).
  *
  * Réplica de los de la revisión independiente de hoy (Figma "🔎 Revisión - Independiente", componentes
  * `SimplifiedReviewModal` y `DiscrepancyManagerModal` y modales de `AssortmentCheckScreen` en exodus-gtm-pwa), con los
- * textos de `es.ts`. Lo único nuevo es `SiguientePedidoModal` (Intent revisión · R7): el aviso entre pedidos de la
- * ronda, que se confirma con la palomita.
+ * textos de `es.ts`. Lo único nuevo son los avisos de la ronda (`AvisoRevisionModal`), que se confirman con la palomita.
  */
 import { useState } from 'react';
 import iconoRevision from '@assets/icons/modal-icono-revision.svg';
 import iconoNegado from '@assets/icons/modal-icono-negado.svg';
-import iconoPregunta from '@assets/icons/modal-icono-pregunta.svg';
 import iconoMenu from '@assets/icons/modal-icono-menu.svg';
 import { ModalHeader, ModalIcon, ModalSheet } from '@ds/components/organisms/ModalSheet/ModalSheet';
 import { Button } from '@ds/components/atoms/Button/Button';
@@ -17,9 +15,9 @@ import { FloatingLabelInput } from '@ds/components/molecules/FloatingLabelInput/
 import { LabeledField } from '@ds/components/molecules/LabeledField/LabeledField';
 import { ProductSummary } from '@ds/components/molecules/ProductSummary/ProductSummary';
 import { MOTIVOS_NEGACION } from '../../domain/ronda';
-import type { Negacion, PartidaRevision, PedidoRevision } from '../../domain/revision';
+import { detalleRevision, type AvisoRevision, type Negacion, type PartidaRevision, type PedidoRevision } from '../../domain/revision';
 import { CantidadSurtida } from '../surtido/CantidadSurtida';
-import { ContenedorLetra } from '../surtido/Contenedores';
+import { AvisoRondaModal, type Destino } from './ContinuaCon';
 import overlays from '../surtido/overlays/overlays.module.css';
 import { useFoto } from './useFoto';
 import styles from './Revision.module.css';
@@ -36,7 +34,7 @@ function Confirmar({ onCancelar, onConfirmar, deshabilitado }: { onCancelar: () 
   );
 }
 
-/* ---------- Revisión simplificada de producto (SimplifiedReviewModal) — Intent revisión · R13 ---------- */
+/* ---------- Revisión simplificada de producto (SimplifiedReviewModal) ---------- */
 export function SimplificadaModal({
   partida,
   onCancelar,
@@ -78,13 +76,16 @@ export function MenuRevision({ onFinalizar, onCerrar }: { onFinalizar: () => voi
   );
 }
 
-/* ---------- Gestor discrepancias (DiscrepancyManagerModal) — Intent revisión · R16 ---------- */
+/* ---------- Gestor discrepancias (DiscrepancyManagerModal) ---------- */
 export function DiscrepanciaModal({
   partida,
+  sinNegar,
   onRegresar,
   onNegar,
 }: {
   partida: PartidaRevision;
+  /** SDD 2026-12-02-division-factura-hh · Sin negar mercancía en la división: solo "Regresar". */
+  sinNegar?: boolean;
   onRegresar: () => void;
   onNegar: (tipo: Negacion['tipo']) => void;
 }) {
@@ -109,7 +110,9 @@ export function DiscrepanciaModal({
         </div>
         <div className={overlays.buttons}>
           <Button variant="default" label="Regresar" className={overlays.flex1} onClick={onRegresar} />
-          <Button variant="error" label={tipo === 'negado' ? 'Negar' : 'Marcar parcialidad'} className={overlays.flex1} onClick={() => onNegar(tipo)} />
+          {!sinNegar && (
+            <Button variant="error" label={tipo === 'negado' ? 'Negar' : 'Marcar parcialidad'} className={overlays.flex1} onClick={() => onNegar(tipo)} />
+          )}
         </div>
       </div>
     </ModalSheet>
@@ -181,46 +184,56 @@ export function MotivoModal({
   );
 }
 
-/* ---------- Aviso entre pedidos de la ronda — Intent revisión · R7 (nuevo, sin nodo en Figma) ---------- */
-export function SiguientePedidoModal({
-  terminado,
-  retirado,
+/* ---------- Avisos de la ronda (SDD 2026-11-30-revision-multipedido-ronda; sin nodo en Figma) ---------- */
+/** La petición de traspaso se nombra "Petición <número> · Sucursal <destino>", igual que en el empaque. */
+const destinoRevision = (p: PedidoRevision): Destino => ({
+  letra: p.letra,
+  rotulo: p.traspaso ? 'Petición' : 'Pedido',
+  numero: p.id,
+  detalle: detalleRevision(p),
+});
+
+/**
+ * Un aviso de la ronda, con "Continúa con…" hacia el siguiente pedido que sí se revisa (si queda alguno):
+ * "Pedido <letra> revisado", "Pedido <letra> cancelado" (cancelado después del surtido o negado por completo) o
+ * "Pedido retirado de la ronda" (corporativo incompleto, sin "Continúa con…", como hoy).
+ */
+export function AvisoRevisionModal({
+  aviso,
   siguiente,
   onContinuar,
 }: {
-  terminado: PedidoRevision;
-  /** El pedido no se revisó: se sacó de la ronda (corporativo incompleto). */
-  retirado?: boolean;
-  siguiente: PedidoRevision;
+  aviso: AvisoRevision;
+  siguiente: PedidoRevision | null;
   onContinuar: () => void;
 }) {
+  const { pedido } = aviso;
+  if (aviso.tipo === 'retirado') {
+    return (
+      <AvisoRondaModal titulo="Pedido retirado de la ronda" siguiente={null} onContinuar={onContinuar}>
+        Aparta la mercancía ya revisada y repórtalo para su validación.
+      </AvisoRondaModal>
+    );
+  }
+  const destino = siguiente ? destinoRevision(siguiente) : null;
+  if (aviso.tipo === 'revisado') {
+    return (
+      <AvisoRondaModal titulo={`Pedido ${pedido.letra} revisado`} siguiente={destino} onContinuar={onContinuar}>
+        Terminaste la revisión del pedido <b>{pedido.id}</b>.
+      </AvisoRondaModal>
+    );
+  }
   return (
-    <ModalSheet icon={<ModalIcon src={iconoPregunta} inset={ICONO} />} gap={10} doubleShadow>
-      <div className={overlays.col} style={{ gap: 18 }}>
-        <ModalHeader title={retirado ? `Pedido ${terminado.letra} retirado de la ronda` : `Pedido ${terminado.letra} revisado`} gap={18} />
-        <p className={overlays.text}>
-          {retirado ? (
-            <>
-              El pedido <b>{terminado.id}</b> se sacó de la ronda.
-            </>
-          ) : (
-            <>
-              Terminaste la revisión del pedido <b>{terminado.id}</b>.
-            </>
-          )}
-        </p>
-        <div className={overlays.transicion}>
-          <span className={overlays.transicionEtiqueta}>Continúa con</span>
-          <span className={`${overlays.transicionPedido} ${styles.transicionConLetra}`}>
-            <ContenedorLetra letra={siguiente.letra} size={26} /> Pedido {siguiente.id}
-          </span>
-          <span className={overlays.transicionCliente}>
-            {siguiente.cliente.id} · {siguiente.cliente.nombre}
-          </span>
-        </div>
-        {/* Decisión de Producto (2026-11-25): el paso al siguiente pedido se confirma con la palomita. */}
-        <Button variant="success" icon="check" label="Continuar" className={overlays.full} onClick={onContinuar} />
-      </div>
-    </ModalSheet>
+    <AvisoRondaModal titulo={`Pedido ${pedido.letra} cancelado`} siguiente={destino} icono={iconoNegado} onContinuar={onContinuar}>
+      {aviso.tipo === 'negado' ? (
+        <>
+          Se negaron todas las piezas del pedido <b>{pedido.id}</b>: el pedido y su tarea se cancelaron.
+        </>
+      ) : (
+        <>
+          El pedido <b>{pedido.id}</b> se canceló y ya no se revisa.
+        </>
+      )}
+    </AvisoRondaModal>
   );
 }

@@ -41,7 +41,7 @@ import { Divider } from '@ds/components/atoms/Divider/Divider';
 import { Button } from '@ds/components/atoms/Button/Button';
 import { sonar } from '../../domain/sonidos';
 import { interpretarLectura } from '../../domain/lector';
-import { fallaUnaVez as fallaUnaVezSim, ordenDelListado } from '../../domain/simulacion';
+import { esRondaMultipedido, fallaUnaVez as fallaUnaVezSim, ordenDelListado, revisionDeRondaEnHH } from '../../domain/simulacion';
 import { callar, debeLeer, resumenVoz } from '../../domain/voz';
 import cargandoIcono from '@assets/icons/loading-indicator.svg';
 import {
@@ -316,9 +316,9 @@ export function SurtidoRonda() {
     if (simulacion.fallaCierreRonda && fallaUnaVez('cierre')) {
       return setAviso({ tipo: 'guardado-fallido', idx: r.pedidos.length });
     }
-    // Intent revisión · R1 (propuesta sin spec): con la revisión multipedido en la HH, la siguiente tarea es la revisión
-    // de esta misma ronda, no la G-501.
-    if (simulacion.revisionMultipedidoEnHH && r.pedidos.length >= 2) cargarRevision(r);
+    // SDD 2026-11-30-revision-multipedido-ronda · Tarea de revisión después del surtido de la ronda: con las dos banderas
+    // de revisión, la siguiente tarea es la revisión de esta misma ronda, no la G-501. Un pedido dividido no es ronda.
+    if (revisionDeRondaEnHH(simulacion) && esRondaMultipedido(simulacion, r.pedidos.length)) cargarRevision(r);
     else cargarSiguienteTarea();
     sonar('ok');
     mostrarToast({ kind: 'success', title: 'Surtido finalizado', message: '¡Se completó la ronda de surtido exitosamente!' });

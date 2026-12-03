@@ -1,11 +1,20 @@
 /**
- * Asignación de la tarea de revisión de la ronda (propuesta sin spec: docs/REVISION-MULTIPEDIDO-INTENT.md).
+ * Asignación de la tarea de revisión de la ronda (SDD 2026-11-30-revision-multipedido-ronda · asignacion-tarea).
  *
- * - Intent revisión · R1: al finalizar el surtido queda cargada "REVISAR PEDIDO CLIENTE" de la misma ronda.
- * - Intent revisión · R2: validaciones de Figma al tomarla ("No es posible iniciar esta tarea", "Tarea iniciada
- *   previamente").
- * - Intent revisión · R3: sin la bandera, una tarea de varios pedidos muestra "Tarea incompleta" como hoy.
- * - Intent revisión · R10: los pedidos ya revisados se marcan y la revisión retoma en el primero que falta.
+ * - Tarea de revisión después del surtido de la ronda: al finalizar el surtido queda cargada "REVISAR PEDIDO CLIENTE"
+ *   de la misma ronda.
+ * - Revisión de la ronda multipedido al confirmar: con la revisión independiente y la de revisión multipedido, se abre
+ *   en su primer pedido pendiente; "No es posible iniciar esta tarea" si la orden no está surtida. No se pregunta
+ *   "Tarea iniciada previamente" (clarificación 3).
+ * - Ronda multipedido sin las dos banderas: "Tarea incompleta" como hoy. Si la bandera de revisión multipedido no se
+ *   puede consultar, vale el último valor guardado o, si nunca se consultó, apagada (catalogo-bandera-sucursal).
+ * - revision-surtido · Pedido de la ronda cancelado: si el primer pendiente se canceló, su aviso antes de abrir el
+ *   siguiente; si ya no queda ninguno, "Revisión finalizada".
+ * - revision-surtido · Retomar la revisión de la ronda: los finalizados se marcan y se retoma en el primero que falta.
+ *
+ * Pedido dividido (SDD 2026-12-02-division-factura-hh · asignacion-tarea): con la bandera de división y la revisión
+ * independiente se abre la revisión de toda la división; sin alguna de las dos, "Tarea incompleta" como hoy, aunque la
+ * sucursal tenga las banderas de la ronda multipedido. "Orden no surtida al iniciar revisión" sigue aplicando.
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -22,23 +31,30 @@ import { Button } from '@ds/components/atoms/Button/Button';
 import { LabeledField } from '@ds/components/molecules/LabeledField/LabeledField';
 import { InfoBlock } from '@ds/components/molecules/InfoBlock/InfoBlock';
 import { EMPLEADO, TAREA } from '../../mocks/ronda';
-import { pedidosPendientes, type PedidoRevision } from '../../domain/revision';
+import { alAbrirRevision, pedidosPendientes, type PasoRevision, type PedidoRevision } from '../../domain/revision';
+import { revisionDeDivisionEnHH, revisionDeRondaEnHH } from '../../domain/simulacion';
+import { sonar } from '../../domain/sonidos';
 import { useStore } from '../../store/AppStore';
-import { AvisoModal, TextoAviso, botonesConfirmar } from '../surtido/overlays/Avisos';
+import { AvisoModal, TextoAviso } from '../surtido/overlays/Avisos';
+import { AvisoRevisionModal } from './RevisionModals';
 import tareas from '../tareas/AsignacionTareas.module.css';
 
-type Aviso = 'sin-bandera' | 'no-surtida' | 'iniciada-en-otro';
+type Aviso = 'sin-bandera' | 'no-surtida';
 
 const ESTADO: Record<PedidoRevision['estado'], string> = {
   pendiente: 'Por revisar',
   revisado: 'Revisado',
   retirado: 'Retirado de la ronda',
+  cancelado: 'Cancelado',
+  negado: 'Cancelado',
+  externo: 'Revisado en Exodus Sucursales',
 };
 
 export function AsignacionRevision() {
   const navigate = useNavigate();
-  const { revision, simulacion, setEtapa } = useStore();
+  const { revision, simulacion, setEtapa, dispatchRevision, cargarFacturacion, mostrarToast } = useStore();
   const [aviso, setAviso] = useState<Aviso | null>(null);
+  const [paso, setPaso] = useState<(PasoRevision & { idx: number }) | null>(null);
   if (!revision) return null;
 
   const total = revision.pedidos.length;
@@ -46,15 +62,34 @@ export function AsignacionRevision() {
 
   const abrir = () => {
     setAviso(null);
+    setPaso(null);
     setEtapa('revision');
     navigate('/revision');
   };
 
   const aceptar = () => {
-    if (!simulacion.revisionMultipedidoEnHH && total > 1) return setAviso('sin-bandera');
+    if (revision.division) {
+      if (!revisionDeDivisionEnHH(simulacion)) return setAviso('sin-bandera');
+      if (simulacion.revisionNoSurtida) return setAviso('no-surtida');
+      return abrir();
+    }
+    if (total > 1 && !revisionDeRondaEnHH(simulacion)) return setAviso('sin-bandera');
     if (simulacion.revisionNoSurtida) return setAviso('no-surtida');
-    if (simulacion.revisionIniciadaEnOtro) return setAviso('iniciada-en-otro');
-    abrir();
+    const r = alAbrirRevision(revision, simulacion.canceladosRevision);
+    if (r.avisos.length === 0) return abrir();
+    dispatchRevision({ type: 'cargar', estado: r.estado });
+    sonar('error');
+    setPaso({ ...r, idx: 0 });
+  };
+
+  /** Después del último aviso: se abre el siguiente o, si no queda ninguno, "Revisión finalizada" y la tarea 35. */
+  const continuar = () => {
+    if (!paso) return;
+    if (paso.idx + 1 < paso.avisos.length) return setPaso({ ...paso, idx: paso.idx + 1 });
+    if (paso.siguiente) return abrir();
+    setPaso(null);
+    cargarFacturacion(paso.estado);
+    mostrarToast({ kind: 'success', title: 'Revisión finalizada', message: 'Se revisó toda la mercancía del pedido correctamente.' });
   };
 
   return (
@@ -98,8 +133,9 @@ export function AsignacionRevision() {
           icon={receiptIcon}
           iconSize={{ w: 13.482, h: 17.159 }}
           rows={revision.pedidos.map((p) => ({
-            label: total > 1 ? `Contenedor ${p.letra}` : 'Pedido',
-            value: total > 1 ? `${p.id} · ${ESTADO[p.estado]}` : p.id,
+            // El pedido dividido no lleva contenedores por pedido: se lista cada pedido de la división.
+            label: total > 1 && !revision.division ? `Contenedor ${p.letra}` : 'Pedido',
+            value: total > 1 ? `${p.traspaso ? 'Petición ' : ''}${p.id} · ${ESTADO[p.estado]}` : p.id,
           }))}
         />
       </ContentPanel>
@@ -122,12 +158,7 @@ export function AsignacionRevision() {
           <TextoAviso>La orden no se encuentra surtida, es necesario que se surta para poder revisarla.</TextoAviso>
         </AvisoModal>
       )}
-      {aviso === 'iniciada-en-otro' && (
-        <AvisoModal titulo="Tarea iniciada previamente" tipo="reloj" botones={botonesConfirmar(() => setAviso(null), abrir)}>
-          <TextoAviso>La revisión de este pedido fue iniciada desde Exodus Sucursales.</TextoAviso>
-          <TextoAviso>¿Deseas continuar con la revisión en este dispositivo?</TextoAviso>
-        </AvisoModal>
-      )}
+      {paso && <AvisoRevisionModal aviso={paso.avisos[paso.idx]} siguiente={paso.siguiente} onContinuar={continuar} />}
     </div>
   );
 }

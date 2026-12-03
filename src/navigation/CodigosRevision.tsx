@@ -1,11 +1,11 @@
 /**
  * Panel izquierdo de la revisión: lecturas listas para copiar y pegar en el lector (ayuda de la demo, como
  * `CodigosCheatsheet` en el surtido). Solo el pedido en curso, que es el único que se revisa a la vez, y las lecturas
- * para probar los rechazos (Intent revisión · R12).
+ * para probar los rechazos (SDD 2026-11-30-revision-multipedido-ronda · Producto de otro pedido de la ronda).
  */
 import { useState } from 'react';
 import { etiqueta } from '../domain/codigos';
-import { estadoRevision, ordenarPartidas, pedidoEnCurso } from '../domain/revision';
+import { estadoRevision, ordenarPartidas, pedidoEnPantalla, textoDivision } from '../domain/revision';
 import { useStore } from '../store/AppStore';
 import styles from './CodigosCheatsheet.module.css';
 
@@ -33,7 +33,7 @@ async function alPortapapeles(texto: string): Promise<boolean> {
 export function CodigosRevision() {
   const { revision } = useStore();
   const [copiado, setCopiado] = useState<string | null>(null);
-  const pedido = revision ? pedidoEnCurso(revision) : null;
+  const pedido = revision ? pedidoEnPantalla(revision) : null;
   if (!revision || !pedido) return null;
 
   const copiar = async (texto: string, marca: string) => {
@@ -62,9 +62,7 @@ export function CodigosRevision() {
     <aside className={styles.panel} aria-label="Lecturas de la revisión">
       <header className={styles.header}>
         <span className={styles.badge}>Simulación</span>
-        <h2 className={styles.title}>
-          Pedido {pedido.letra} · {pedido.id}
-        </h2>
+        <h2 className={styles.title}>{revision.division ? textoDivision(revision) : `Pedido ${pedido.letra} · ${pedido.id}`}</h2>
         <p className={styles.subtitle}>Click para copiar y pegar en el lector de la revisión.</p>
         <ul className={styles.leyenda}>
           <li>

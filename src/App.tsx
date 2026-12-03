@@ -4,9 +4,10 @@
  *
  * - `/surtido` y `/detalle/:codigo`: el listado del surtido, para surtir lo último y finalizar la ronda.
  * - `/surtido-anterior` y `/login`: pantallas de referencia a las que enruta la toma de tarea.
- * - `/revision` y `/revision/detalle/:codigo`: revisión multipedido, propuesta sin spec
- *   (docs/REVISION-MULTIPEDIDO-INTENT.md). `/tareas` muestra la tarea de revisión cuando es la que está cargada.
- * - `/facturacion`: facturación y embarque de la ronda (tarea 35), misma propuesta (R18–R27).
+ * - `/revision` y `/revision/detalle/:codigo`: revisión de la ronda (SDD 2026-11-30-revision-multipedido-ronda).
+ *   `/tareas` muestra la tarea de revisión cuando es la que está cargada.
+ * - `/facturacion`: empaque de la ronda, tarea 35 (SDD 2026-11-30-empaque-ronda-multipedido), o del pedido dividido
+ *   (SDD 2026-12-02-division-factura-hh), que se factura y embarca todo junto.
  */
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AsignacionTareas } from './screens/tareas/AsignacionTareas';
@@ -24,6 +25,7 @@ import { RevisionPedido } from './screens/revision/RevisionPedido';
 import { DetalleRevision } from './screens/revision/DetalleRevision';
 import { AsignacionFacturacion } from './screens/facturacion/AsignacionFacturacion';
 import { FacturacionPedido } from './screens/facturacion/FacturacionPedido';
+import { FacturacionDivision } from './screens/facturacion/FacturacionDivision';
 import { useStore } from './store/AppStore';
 
 /** La asignación muestra la tarea cargada: la ronda por surtir, su revisión o su facturación y embarque (tarea 35). */
@@ -31,6 +33,12 @@ function TareasRuta() {
   const { tarea } = useStore();
   if (tarea === 'facturacion') return <AsignacionFacturacion />;
   return tarea === 'revision' ? <AsignacionRevision /> : <AsignacionTareas />;
+}
+
+/** Tarea 35: el pedido dividido tiene su propia pantalla (desglose y "Generar facturas"). */
+function FacturacionRuta() {
+  const { facturacion } = useStore();
+  return facturacion?.division ? <FacturacionDivision /> : <FacturacionPedido />;
 }
 
 export function App() {
@@ -46,7 +54,7 @@ export function App() {
           <Route path="/tareas" element={<TareasRuta />} />
           <Route path="/revision" element={<RevisionPedido />} />
           <Route path="/revision/detalle/:codigo" element={<DetalleRevision />} />
-          <Route path="/facturacion" element={<FacturacionPedido />} />
+          <Route path="/facturacion" element={<FacturacionRuta />} />
           <Route path="/ronda" element={<DetalleRonda />} />
           <Route path="/surtido" element={<SurtidoRonda />} />
           <Route path="/detalle/:codigo" element={<DetalleProducto />} />
