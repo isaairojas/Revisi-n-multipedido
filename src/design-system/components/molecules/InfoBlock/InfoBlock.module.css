@@ -56,3 +56,25 @@
 .pair b {
   font-weight: 700;
 }
+
+/* HH Zebra (~360 px): un valor largo ("1002 · Por terminar en Exodus Sucursales") se salía de la pantalla con
+   nowrap. Aquí la fila crece y el valor baja de renglón; en el marco de 430 px todo sigue igual que en Figma. */
+@media (max-width: 420px) {
+  .row {
+    height: auto;
+    min-height: 43px;
+    white-space: normal;
+  }
+
+  .pair {
+    gap: 8px;
+  }
+
+  .pair b {
+    flex-shrink: 0;
+  }
+
+  .pair span {
+    text-align: right;
+  }
+}
