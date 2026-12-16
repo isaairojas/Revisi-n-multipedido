@@ -18,6 +18,8 @@ import {
   EMBARQUE_OTRA_DIRECCION,
   EMBARQUE_PREVIO_B,
   EMBARQUE_SIN_COMENTARIO,
+  EMBARQUE_ESTAFETA,
+  EMBARQUE_PAQUETERIAS_OTRA_RONDA,
   FACTURACION_BASE,
   FACTURACION_BASE_DIVISION,
   PRECIOS,
@@ -327,12 +329,13 @@ function facturacionDeRev(rev: RevisionState, embarques: Embarque[] = [], entreg
 const facturacionDe = (embarques: Embarque[] = [], entregas: Record<string, string> = {}) => facturacionDeRev(revisionCerrada(), embarques, entregas);
 
 const facturar = (s: FacturacionState, timbrada = true) => facturacionReducer(s, { type: 'facturar', timbrada });
-const embarcar = (s: FacturacionState, paqueteria = 'PAQUETERIA INTERNA', comentario = 'Entregar en almacén de recepción') =>
+// SDD paquetería: la HH ya no crea embarques de transporte interno; los nuevos son de una de las tres opciones.
+const embarcar = (s: FacturacionState, paqueteria = 'PAQUETERÍAS', comentario = 'Entregar en almacén de recepción') =>
   facturacionReducer(s, { type: 'crearEmbarque', paqueteria, comentario });
 /** El pedido en curso, facturado y en un embarque nuevo. */
 const facturadoYEmbarcado = (s: FacturacionState, paqueteria?: string) => embarcar(facturar(s), paqueteria);
 /** A facturado y embarcado (881), B facturado y embarcado (882): queda C. */
-const AyBEmbarcados = (s: FacturacionState) => embarcar(facturar(embarcar(facturar(s))), 'ESTAFETA', 'Recibe compras');
+const AyBEmbarcados = (s: FacturacionState) => embarcar(facturar(embarcar(facturar(s))), 'UBER', 'Recibe compras');
 /** El pedido en curso se dejó para Exodus Sucursales a mitad del recorrido. */
 const mandado = (s: FacturacionState) => facturacionReducer(s, { type: 'mandarASucursales' });
 /** Cambia el estado de un pedido del empaque. */
@@ -391,11 +394,9 @@ const ESCENARIOS_FACTURACION: Record<string, Semilla> = {
   'embarque-previo-b': fac(facturar(facturadoYEmbarcado(facturacionDe([EMBARQUE_PREVIO_B]))), 'facturacion'),
   // A (881) y B (882) embarcados; C (mismo cliente y dirección que A) facturada: se agrega al 881 y cierra.
   'embarque-c-mismo-cliente': fac(facturar(AyBEmbarcados(facturacionDe())), 'facturacion'),
-  // A en el embarque nuevo 882 de ESTAFETA y B en el 883; C facturada: el 882 no es compatible.
-  'embarque-paqueteria-distinta': fac(
-    facturar(facturadoYEmbarcado(facturadoYEmbarcado({ ...facturacionDe(), siguienteEmbarque: 882 }, 'ESTAFETA'))),
-    'facturacion',
-  ),
+  // SDD paquetería: 48213 tiene el 888 (Paqueterías, de otra ronda) y el 889 (Estafeta, de Exodus Sucursales) en la
+  // misma dirección; A facturada: ninguno se ofrece y sale "Nuevo embarque".
+  'embarque-paqueteria-distinta': fac(facturar(facturacionDe([EMBARQUE_PAQUETERIAS_OTRA_RONDA, EMBARQUE_ESTAFETA])), 'facturacion'),
   // La liga de A al embarque falla la primera vez.
   'embarque-falla-ligar': fac(facturar(facturacionDe()), 'facturacion', { fallaLigarEmbarque: '1001' }),
   // A embarcado y B facturado sin embarque: al retomar desde Tareas se abre B en "Continuar a embarque".
@@ -455,6 +456,13 @@ const ESCENARIOS_FACTURACION: Record<string, Semilla> = {
 const CON_880_Y_885 = [EMBARQUE_885, EMBARQUE_880];
 
 const ESCENARIOS_AJUSTES: Record<string, Semilla> = {
+  // SDD 2026-12-10-paqueteria-tres-opciones-embarque-hh: A facturada y la sucursal opera según cada semilla.
+  'paqueteria-tres-opciones': fac(facturar(facturacionDe()), 'facturacion'),
+  'paqueteria-solo-uber': fac(facturar(facturacionDe()), 'facturacion', { operaBlueGo: false }),
+  'paqueteria-sin-uber-bluego': fac(facturar(facturacionDe()), 'facturacion', { operaUber: false, operaBlueGo: false }),
+  'paqueteria-consulta-falla': fac(facturar(facturacionDe()), 'facturacion', { consultaServiciosEmbarque: 'falla' }),
+  // G-510: A (1011) ya embarcado; sigue la petición de traspaso 147796 a la sucursal 12, sin embarques compatibles.
+  'paqueteria-traspaso': facG510(facturadoYEmbarcado(facturacionDeRev(revisionCerradaG510())), 'facturacion'),
   // Impresión de la factura según la configuración de la sucursal.
   'impresion-apagada': fac(facturacionDe(), 'facturacion', { impresionFactura: 'apagada' }),
   'impresion-apagada-sin-timbrar': fac(facturacionDe(), 'facturacion', { impresionFactura: 'apagada', facturaSinTimbrar: ['1001'] }),

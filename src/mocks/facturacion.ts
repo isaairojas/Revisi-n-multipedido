@@ -108,6 +108,20 @@ export const EMBARQUE_885: Embarque = {
   fecha: '2026-12-02 08:45',
   conTraspasos: false,
 };
+/**
+ * SDD paquetería · Embarque compatible solo de transporte interno (clarificación 10): embarques abiertos de 48213 en la
+ * misma dirección que la HH ya no ofrece. El 888 es de Paqueterías, creado en la HH en otra ronda (G-480); el 889 es de
+ * Estafeta, creado en Exodus Sucursales.
+ */
+export const EMBARQUE_PAQUETERIAS_OTRA_RONDA: Embarque = {
+  ...EMBARQUE_885,
+  id: '888',
+  paqueteria: 'PAQUETERÍAS',
+  comentario: 'Entregar en recepción',
+  fecha: '2026-12-02 11:00',
+  rondaId: 'G-480',
+};
+export const EMBARQUE_ESTAFETA: Embarque = { ...EMBARQUE_885, id: '889', paqueteria: 'ESTAFETA', comentario: 'Recibe compras', fecha: '2026-12-02 11:30' };
 /** Embarque compatible creado en Exodus Sucursales sin comentario (clarificación 4 de ajustes). */
 export const EMBARQUE_SIN_COMENTARIO: Embarque = { ...EMBARQUE_880, id: '886', comentario: '', fecha: '2026-12-02 09:10' };
 /** Embarque compatible con un comentario de más de 50 caracteres (clarificación 4 de ajustes). */

@@ -191,6 +191,14 @@ export type Simulacion = {
    * la impresión; sin alta o si falla la consulta, la HH imprime como hoy (clarificación 2).
    */
   impresionFactura: ConfigImpresion;
+
+  /* ---- Paquetería del embarque (SDD 2026-12-10-paqueteria-tres-opciones-embarque-hh) ---- */
+  /** La sucursal opera Uber (catalogo-bandera-sucursal · Uber y BlueGo por sucursal; nombre por definir en el diseño). */
+  operaUber: boolean;
+  /** La sucursal opera BlueGo. */
+  operaBlueGo: boolean;
+  /** Si no se puede consultar qué opera la sucursal, se toma como que no opera ninguno ("Bandera inactiva ante falla"). */
+  consultaServiciosEmbarque: 'responde' | 'falla';
 };
 
 /** Configuración de impresión de la sucursal: encendida, apagada, sin dar de alta o sin poderse consultar. */
@@ -263,6 +271,9 @@ export const SIMULACION_INICIAL: Simulacion = {
   divisionFacturaEnHH: true,
   consultaBanderaDivision: 'responde',
   impresionFactura: 'encendida',
+  operaUber: true,
+  operaBlueGo: true,
+  consultaServiciosEmbarque: 'responde',
 };
 
 /**
@@ -345,6 +356,13 @@ export const empaqueDeDivisionEnHH = (s: Simulacion) => s.facturacionEnHH && ban
  * alta o sin poderse consultar, la HH imprime como hoy.
  */
 export const imprimeFactura = (s: Simulacion) => s.impresionFactura !== 'apagada';
+
+/**
+ * SDD paquetería · catalogo-bandera-sucursal · Uber y BlueGo por sucursal: qué servicios ofrece la HH en el embarque.
+ * Si la consulta falla, ninguno (solo queda Paqueterías, ya elegida).
+ */
+export const serviciosEmbarque = (s: Simulacion) =>
+  s.consultaServiciosEmbarque === 'falla' ? { uber: false, bluego: false } : { uber: s.operaUber, bluego: s.operaBlueGo };
 
 /** Lo que el servidor simulado sabe de cada pedido del empaque de la ronda. */
 export const situacionEmpaque = (s: Simulacion): SituacionEmpaque => ({

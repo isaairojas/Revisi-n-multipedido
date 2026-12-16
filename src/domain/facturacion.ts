@@ -41,6 +41,11 @@ export type Embarque = {
   fecha: string;
   /** Lleva traspasos: solo un embarque así es compatible con un traspaso local. */
   conTraspasos: boolean;
+  /**
+   * SDD paquetería · Embarque de la misma ronda: ronda multipedido en la que la HH creó este embarque. Solo los
+   * embarques creados en la misma ronda se ofrecen a sus demás pedidos aunque no sean de transporte interno.
+   */
+  rondaId?: string;
 };
 
 export type TipoEmpaque = 'cliente' | 'traspaso';
@@ -93,8 +98,30 @@ export type FacturacionState = {
 
 /** Transporte interno ("PAQUETERIA INTERNA" en Figma): el único con que un embarque admite más facturas. */
 export const TRANSPORTE_INTERNO = 'PAQUETERIA INTERNA';
-/** Paqueterías del catálogo (Figma: "PAQUETERIA INTERNA"; las demás son de ejemplo). */
-export const PAQUETERIAS = [TRANSPORTE_INTERNO, 'ESTAFETA', 'DHL', 'FEDEX', 'PAQUETEXPRESS'];
+/**
+ * SDD 2026-12-10-paqueteria-tres-opciones-embarque-hh · Opciones de paquetería del embarque nuevo: la HH ya no ofrece
+ * transporte interno ni paqueterías concretas, solo estas tres. Uber y BlueGo solo donde la sucursal los opera;
+ * Paqueterías siempre (el embarque queda sin paquetería concreta, sin guía). Textos provisionales: manda Figma.
+ */
+export const UBER = 'UBER';
+export const BLUEGO = 'BLUEGO';
+export const PAQUETERIAS_OPCION = 'PAQUETERÍAS';
+/** Las tres opciones, en el orden en que se muestran. */
+export const OPCIONES_PAQUETERIA = [UBER, BLUEGO, PAQUETERIAS_OPCION];
+
+/** Qué servicios opera la sucursal (catalogo-bandera-sucursal · Uber y BlueGo por sucursal). */
+export type ServiciosSucursal = { uber: boolean; bluego: boolean };
+
+/** SDD paquetería · Opciones de paquetería del embarque nuevo: Uber y BlueGo donde operan y Paqueterías siempre. */
+export function opcionesPaqueteria(srv: ServiciosSucursal): string[] {
+  return OPCIONES_PAQUETERIA.filter((o) => (o === UBER ? srv.uber : o === BLUEGO ? srv.bluego : true));
+}
+
+/**
+ * SDD paquetería · Paqueterías como única opción: si solo aparece Paqueterías, ya viene elegida. Con más de una opción
+ * no se preselecciona nada, sea cual sea la paquetería del pedido (Sin preselección por la paquetería del pedido).
+ */
+export const paqueteriaInicial = (opciones: string[]): string | null => (opciones.length === 1 ? opciones[0] : null);
 /** Comentario del embarque: obligatorio, hasta 50 caracteres. */
 export const MAX_COMENTARIO = 50;
 /** Serie de las facturas de los ejemplos de la spec (TENF-1250…). */
@@ -240,14 +267,22 @@ export const detalleDe = (p: PedidoFacturacion) => (p.tipo === 'traspaso' ? `Suc
 
 /**
  * Embarques compatibles (embarque-pedido de `2026-10-27-empacar-pedido`, vocabulario; SDD empaque · Embarque de otro
- * pedido de la ronda): activos, del mismo cliente y la misma dirección de entrega, y de transporte interno. Uno creado en
- * la ronda con otra paquetería no se ofrece: la ronda no relaja estas reglas. Para un traspaso local
- * (`embarque-traspaso`): de transporte interno y con traspasos, sin importar el destino.
+ * pedido de la ronda): activos, del mismo cliente y la misma dirección de entrega, y de transporte interno.
+ * SDD paquetería · Embarque compatible solo de transporte interno (clarificación 10): los de Uber, BlueGo, Paqueterías o
+ * una paquetería concreta no se ofrecen, salvo "Embarque de la misma ronda" (clarificación 11): el que la HH creó para
+ * otro pedido de esta misma ronda. Para un traspaso local (`embarque-traspaso`): solo de transporte interno y con
+ * traspasos, sin importar el destino (Embarque compatible del traspaso solo de transporte interno).
  */
 export function embarquesCompatibles(s: FacturacionState, p: PedidoFacturacion): Embarque[] {
   if (p.tipo === 'traspaso') return s.embarques.filter((e) => e.paqueteria === TRANSPORTE_INTERNO && e.conTraspasos).sort(porCreacion);
+  const deLaRonda = (e: Embarque) => !s.division && !!e.rondaId && e.rondaId === s.rondaId;
   return s.embarques
-    .filter((e) => e.clienteId === p.cliente.id && e.direccionId === p.datos.direccionEntrega.id && e.paqueteria === TRANSPORTE_INTERNO)
+    .filter(
+      (e) =>
+        e.clienteId === p.cliente.id &&
+        e.direccionId === p.datos.direccionEntrega.id &&
+        (e.paqueteria === TRANSPORTE_INTERNO || deLaRonda(e)),
+    )
     .sort(porCreacion);
 }
 
@@ -264,8 +299,14 @@ function porCreacion(a: Embarque, b: Embarque): number {
  * al crear uno (obligatorio, hasta 50 caracteres), pero la regla solo aplica si el usuario editó el comentario
  * (clarificación 4): sin tocarlo se puede confirmar aunque esté vacío o pase de 50.
  */
-export function cambiosEmbarqueValidos(paqueteria: string, comentario: string, comentarioEditado: boolean): boolean {
-  if (!PAQUETERIAS.includes(paqueteria)) return false;
+export function cambiosEmbarqueValidos(
+  paqueteria: string,
+  comentario: string,
+  comentarioEditado: boolean,
+  /** SDD paquetería · Opciones al cambiar la paquetería del embarque existente: la que ya tiene o una de las opciones. */
+  permitidas: string[] = [TRANSPORTE_INTERNO, ...OPCIONES_PAQUETERIA],
+): boolean {
+  if (!permitidas.includes(paqueteria)) return false;
   if (!comentarioEditado) return true;
   const t = comentario.trim();
   return t.length > 0 && t.length <= MAX_COMENTARIO;
@@ -481,7 +522,7 @@ export type FacturacionAction =
   | { type: 'facturar'; timbrada: boolean }
   /** Petición de traspaso: "Generar traspaso" (sin factura). */
   | { type: 'generarTraspaso' }
-  /** Embarque nuevo con su paquetería y comentario (el del traspaso, de transporte interno sin captura). */
+  /** Embarque nuevo con su paquetería y comentario (también el del traspaso local, desde el cambio de paquetería). */
   | { type: 'crearEmbarque'; paqueteria: string; comentario: string }
   /**
    * Se agrega a un embarque compatible. SDD ajustes · Guardar los cambios del embarque al confirmar: la paquetería y el
@@ -533,11 +574,13 @@ export function facturacionReducer(s: FacturacionState, a: FacturacionAction): F
         id: String(s.siguienteEmbarque),
         clienteId: traspaso ? '' : p.cliente.id,
         direccionId: traspaso ? `S-${p.destino?.id ?? ''}` : p.datos.direccionEntrega.id,
-        paqueteria: traspaso ? TRANSPORTE_INTERNO : a.paqueteria,
-        comentario: traspaso ? '' : a.comentario,
+        // SDD paquetería · Captura del embarque nuevo del traspaso local: también elige opción y escribe comentario.
+        paqueteria: a.paqueteria,
+        comentario: a.comentario,
         facturas: 1,
         fecha: FECHA_DEMO,
         conTraspasos: traspaso,
+        ...(s.division ? {} : { rondaId: s.rondaId }),
       };
       return {
         ...enCurso(s, (x) => ({ ...x, embarqueId: nuevo.id, estado: 'embarcado' })),

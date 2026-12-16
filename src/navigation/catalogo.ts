@@ -25,7 +25,7 @@
  */
 import { etiqueta } from '../domain/codigos';
 
-export type CambioId = 'listado' | 'revision' | 'facturacion' | 'division' | 'fallas';
+export type CambioId = 'listado' | 'revision' | 'facturacion' | 'division' | 'paqueteria' | 'fallas';
 
 /**
  * En el orden del flujo: finalizar el surtido, revisar la ronda (34), facturar y embarcar (35), el pedido dividido (34 y
@@ -38,10 +38,12 @@ export const CAMBIOS: { id: CambioId; titulo: string; carpeta: string }[] = [
   { id: 'revision', titulo: 'Revisión de la ronda', carpeta: '2026-11-30-revision-multipedido-ronda' },
   { id: 'facturacion', titulo: 'Facturación y embarque', carpeta: '2026-11-30-empaque-ronda-multipedido y 2026-12-02-ajustes-impresion-embarque-hh' },
   { id: 'division', titulo: 'Pedido dividido', carpeta: '2026-12-02-division-factura-hh' },
+  { id: 'paqueteria', titulo: 'Paquetería del embarque', carpeta: '2026-12-10-paqueteria-tres-opciones-embarque-hh' },
   {
     id: 'fallas',
     titulo: 'Fallas y validaciones',
-    carpeta: '2026-11-30-revision-multipedido-ronda, 2026-11-30-empaque-ronda-multipedido y 2026-12-02-ajustes-impresion-embarque-hh',
+    carpeta:
+      '2026-11-30-revision-multipedido-ronda, 2026-11-30-empaque-ronda-multipedido, 2026-12-02-ajustes-impresion-embarque-hh y 2026-12-10-paqueteria-tres-opciones-embarque-hh',
   },
 ];
 
@@ -567,11 +569,11 @@ const CASOS_FACTURACION: Caso[] = [
       `${GENERA} ${EMBARCA_NUEVO}`,
       'En "Pedido A embarcado" toca ✓.',
       'Toca "Generar traspaso" y en "Traspaso creado" toca ✓.',
-      'Toca "Continuar a embarque", confirma el embarque nuevo con ✓ y en "Embarque creado" toca ✓.',
+      'Toca "Continuar a embarque", elige una paquetería, escribe un comentario, toca ✓ y en "Embarque creado" toca ✓.',
       'Toca "Regresar a tareas".',
     ],
     esperado:
-      '1011 (A) se factura y queda en el 881; "Pedido A embarcado" dice "Continúa con: B · Petición 147796 · Sucursal 12". Se abre "Datos del traspaso" de la petición 147796 ("Ronda G-510 · Pedido 2 de 2", sucursal 12, códigos y piezas) con "Generar traspaso" y sin factura; "Traspaso creado" 52310 ("El traspaso se enviará a la sucursal destino"); el embarque nuevo es de transporte interno, sin paquetería ni comentario. "Regresar a tareas" muestra "Traspaso y embarque finalizados".',
+      '1011 (A) se factura y queda en el 881; "Pedido A embarcado" dice "Continúa con: B · Petición 147796 · Sucursal 12". Se abre "Datos del traspaso" de la petición 147796 ("Ronda G-510 · Pedido 2 de 2", sucursal 12, códigos y piezas) con "Generar traspaso" y sin factura; "Traspaso creado" 52310 ("El traspaso se enviará a la sucursal destino"); el embarque nuevo pide paquetería (Uber, BlueGo o Paqueterías) y comentario, como el de un pedido. "Regresar a tareas" muestra "Traspaso y embarque finalizados".',
     propuesta: true,
   },
   {
@@ -641,18 +643,21 @@ const CASOS_FACTURACION: Caso[] = [
     ruta: '/facturacion',
     pasos: ['A (881) y B (882) ya están embarcados; C está facturado.', 'Toca "Continuar a embarque" → "Agregar existente" → ✓ → ✓.', 'Toca "Regresar a tareas".'],
     esperado:
-      'Solo se ofrece el 881 (el de A: mismo cliente 48213, misma dirección y transporte interno). "Factura agregada · 881 (2 facturas)"; es el último, así que el botón cambia a "Regresar a tareas", que cierra la tarea con "Factura y embarque finalizados" y la G-501.',
+      'Solo se ofrece el 881: es de Paqueterías, pero se creó para A en esta misma ronda (mismo cliente 48213 y misma dirección). "Factura agregada · 881 (2 facturas)"; es el último, así que el botón cambia a "Regresar a tareas", que cierra la tarea con "Factura y embarque finalizados" y la G-501.',
     propuesta: true,
   },
   {
     id: 'emb-paqueteria-distinta',
-    cambio: 'facturacion',
-    requisito: 'Embarque de otro pedido de la ronda',
-    escenario: 'Embarque de la ronda que no cumple las reglas de compatibilidad',
+    cambio: 'paqueteria',
+    requisito: 'Embarque compatible solo de transporte interno',
+    escenario: 'Embarque de Paqueterías y de Estafeta del mismo cliente',
     semilla: 'embarque-paqueteria-distinta',
     ruta: '/facturacion',
-    pasos: ['A quedó en el embarque nuevo 882, creado con ESTAFETA; C (mismo cliente y dirección) está facturado.', 'Toca "Continuar a embarque".'],
-    esperado: 'El 882 no aparece en "Agregar existente": sale "Nuevo embarque". La ronda no relaja las reglas de embarque compatible.',
+    pasos: [
+      '48213 tiene, en la misma dirección, el 888 (Paqueterías, creado en la HH en otra ronda) y el 889 (Estafeta, creado en Exodus Sucursales). A está facturado.',
+      'Toca "Continuar a embarque".',
+    ],
+    esperado: 'Ninguno aparece: sale directo "Nuevo embarque" con "No existe un embarque activo para este cliente.". Solo se ofrecen los de transporte interno, como hoy.',
     propuesta: true,
   },
   {
@@ -1208,7 +1213,7 @@ const CASOS_AJUSTES: Caso[] = [
     escenario: 'Cancelar con cambios',
     semilla: 'embarque-existente',
     ruta: '/facturacion',
-    pasos: [AGREGAR_EXISTENTE, 'Elige el 880, cambia su paquetería a ESTAFETA y toca ✘ (Cancelar).', 'Toca "Agregar existente" y elige otra vez el 880.'],
+    pasos: [AGREGAR_EXISTENTE, 'Elige el 880, cambia su paquetería a PAQUETERÍAS y toca ✘ (Cancelar).', 'Toca "Agregar existente" y elige otra vez el 880.'],
     esperado: 'El 880 conserva "PAQUETERIA INTERNA" y "Entregar por andén 2" y la factura no se ligó.',
     propuesta: true,
   },
@@ -1567,6 +1572,95 @@ const CASOS_DIVISION: Caso[] = [
   },
 ];
 
+/* ============ Paquetería del embarque · SDD 2026-12-10-paqueteria-tres-opciones-embarque-hh ============ */
+const NUEVO_EMBARQUE = 'Toca "Continuar a embarque" y abre la lista "Paquetería".';
+const CASOS_PAQUETERIA: Caso[] = [
+  {
+    id: 'paq-tres-opciones',
+    cambio: 'paqueteria',
+    requisito: 'Opciones de paquetería del embarque nuevo',
+    escenario: 'Sucursal con Uber y BlueGo',
+    semilla: 'paqueteria-tres-opciones',
+    ruta: '/facturacion',
+    pasos: ['La sucursal opera Uber y BlueGo; 1001 (A) está facturado y el cliente no tiene embarques activos.', NUEVO_EMBARQUE],
+    esperado:
+      'La lista muestra solo UBER, BLUEGO y PAQUETERÍAS, sin transporte interno ni paqueterías concretas, y ninguna viene elegida: ✓ sigue inhabilitado hasta elegir una y escribir el comentario.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-solo-uber',
+    cambio: 'paqueteria',
+    requisito: 'Opciones de paquetería del embarque nuevo',
+    escenario: 'Sucursal con solo Uber',
+    semilla: 'paqueteria-solo-uber',
+    ruta: '/facturacion',
+    pasos: ['La sucursal opera Uber y no opera BlueGo.', NUEVO_EMBARQUE],
+    esperado: 'La lista muestra solo UBER y PAQUETERÍAS, sin ninguna elegida.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-sin-uber-bluego',
+    cambio: 'paqueteria',
+    requisito: 'Paqueterías como única opción',
+    escenario: 'Sucursal sin Uber ni BlueGo',
+    semilla: 'paqueteria-sin-uber-bluego',
+    ruta: '/facturacion',
+    pasos: ['La sucursal no opera Uber ni BlueGo.', 'Toca "Continuar a embarque", escribe "Entregar en recepción" y toca ✓.'],
+    esperado: 'PAQUETERÍAS ya viene elegida y ✓ se habilita con solo escribir el comentario: "Embarque creado".',
+    propuesta: true,
+  },
+  {
+    id: 'paq-mismo-ronda',
+    cambio: 'paqueteria',
+    requisito: 'Embarque de la misma ronda',
+    escenario: 'Segundo pedido de la ronda al embarque de Paqueterías del primero',
+    semilla: 'embarque-c-mismo-cliente',
+    ruta: '/facturacion',
+    pasos: ['A (1001) quedó en el embarque nuevo 881, de PAQUETERÍAS; B en el 882, de UBER. C (1003, mismo cliente y dirección que A) está facturado.', 'Toca "Continuar a embarque" → "Agregar existente".'],
+    esperado: 'Se ofrece el 881 aunque no es de transporte interno, porque se creó en esta misma ronda para el mismo cliente y dirección. El 882 (de otro cliente) no aparece.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-cambiar-interna',
+    cambio: 'paqueteria',
+    requisito: 'Opciones al cambiar la paquetería del embarque existente',
+    escenario: 'Cambiar transporte interno a Paqueterías',
+    semilla: 'embarque-existente',
+    ruta: '/facturacion',
+    pasos: [AGREGAR_EXISTENTE, 'Elige el 880 y abre la lista "Paquetería".', 'Elige PAQUETERÍAS y toca ✓.'],
+    esperado:
+      'El 880 muestra "PAQUETERIA INTERNA" (se puede dejar así). La lista ofrece solo UBER, BLUEGO y PAQUETERÍAS: una vez cambiada ya no se puede volver a transporte interno. "Factura agregada · 880" y el embarque queda de Paqueterías.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-traspaso',
+    cambio: 'paqueteria',
+    requisito: 'Captura del embarque nuevo del traspaso local',
+    escenario: 'Crear embarque de Paqueterías para el traspaso',
+    semilla: 'paqueteria-traspaso',
+    ruta: '/facturacion',
+    pasos: [
+      'Ronda G-510: A (1011) ya está embarcado; sigue la petición de traspaso 147796 a la sucursal 12, sin embarques compatibles.',
+      'Toca "Generar traspaso" y en "Traspaso creado" toca ✓.',
+      'Toca "Continuar a embarque", elige PAQUETERÍAS, escribe "Entregar en almacén" y toca ✓.',
+    ],
+    esperado:
+      '"Nuevo embarque" ya no es de transporte interno fijo: pide paquetería (UBER, BLUEGO o PAQUETERÍAS, sin ninguna elegida) y comentario obligatorio; ✓ se habilita con los dos. "Embarque creado" para este traspaso.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-consulta-falla',
+    cambio: 'fallas',
+    requisito: 'Uber y BlueGo por sucursal',
+    escenario: 'Consulta fallida',
+    semilla: 'paqueteria-consulta-falla',
+    ruta: '/facturacion',
+    pasos: ['La sucursal opera Uber y BlueGo, pero no se puede consultar.', 'Toca "Continuar a embarque".'],
+    esperado: 'Se toma como que no opera ninguno: solo aparece PAQUETERÍAS, ya elegida, y se puede crear el embarque.',
+    propuesta: true,
+  },
+];
+
 /** En el orden de los grupos (las fallas van al final), para que "Anterior / Siguiente" siga la lista. */
 const ORDEN = CAMBIOS.map((x) => x.id);
 export const CASOS: Caso[] = [
@@ -1575,6 +1669,7 @@ export const CASOS: Caso[] = [
   ...CASOS_FACTURACION,
   ...CASOS_AJUSTES,
   ...CASOS_DIVISION,
+  ...CASOS_PAQUETERIA,
   ...CASOS_FALLAS_REVISION,
   ...CASOS_FALLAS_FACTURACION,
   ...CASOS_FALLAS_AJUSTES,

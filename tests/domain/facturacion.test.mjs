@@ -20,9 +20,11 @@ import {
   rondaNoEmpacable,
   siguientePaso,
   tareaTerminada,
+  opcionesPaqueteria,
+  paqueteriaInicial,
 } from '../../src/domain/facturacion.ts';
 import { revisionReducer } from '../../src/domain/revision.ts';
-import { SIMULACION_INICIAL, empaqueEnHH, situacionEmpaque } from '../../src/domain/simulacion.ts';
+import { SIMULACION_INICIAL, empaqueEnHH, serviciosEmbarque, situacionEmpaque } from '../../src/domain/simulacion.ts';
 import { FACTURACION_BASE, PRECIOS, datosFactura } from '../../src/mocks/facturacion.ts';
 import { ESCENARIOS } from '../../src/navigation/escenarios.ts';
 
@@ -60,14 +62,16 @@ test('Recorrido · Ronda con un traspaso (G-510): 1011 con factura y después la
   const r = siguientePaso(s, sit('facturacion-g510'));
   assert.equal(r.abrir.id, '147796');
   assert.deepEqual(indicador(r.estado, '147796'), { n: 2, total: 2 });
-  // La petición no se factura: genera su traspaso y se liga a un embarque de transporte interno.
+  // La petición no se factura: genera su traspaso y crea su embarque con una de las tres opciones y comentario (SDD
+  // paquetería · Captura del embarque nuevo del traspaso local).
   let t = facturacionReducer(r.estado, { type: 'facturar', timbrada: true });
   assert.equal(t.pedidos[1].factura, null);
   t = facturacionReducer(t, { type: 'generarTraspaso' });
   assert.equal(t.pedidos[1].traspaso, '52310');
   assert.deepEqual(embarquesCompatibles(t, t.pedidos[1]), [], 'el embarque de 1011 no lleva traspasos');
-  t = facturacionReducer(t, { type: 'crearEmbarque', paqueteria: '', comentario: '' });
-  assert.equal(t.embarques[1].paqueteria, 'PAQUETERIA INTERNA');
+  t = facturacionReducer(t, { type: 'crearEmbarque', paqueteria: 'PAQUETERÍAS', comentario: 'Entregar en almacén' });
+  assert.equal(t.embarques[1].paqueteria, 'PAQUETERÍAS');
+  assert.equal(t.embarques[1].comentario, 'Entregar en almacén');
   assert.ok(tareaTerminada(t));
 });
 
@@ -228,9 +232,32 @@ test('Embarque compatible: mismo cliente, misma dirección y transporte interno'
   const b = fac('embarque-previo-b');
   assert.equal(pedidoEnCurso(b).id, '1002');
   assert.deepEqual(embarquesCompatibles(b, pedidoEnCurso(b)).map((e) => e.id), ['870'], 'Pedido de otro cliente de la ronda: el 881 no');
+  // SDD paquetería · Embarque compatible solo de transporte interno: ni el 888 (Paqueterías de otra ronda) ni el 889
+  // (Estafeta de Exodus Sucursales), aunque sean del mismo cliente y dirección.
   const distinta = fac('embarque-paqueteria-distinta');
-  assert.equal(distinta.embarques[0].id, '882');
-  assert.deepEqual(embarquesCompatibles(distinta, pedidoEnCurso(distinta)), [], 'el 882 de otra paquetería no se ofrece');
+  assert.deepEqual(distinta.embarques.map((e) => e.id), ['888', '889']);
+  assert.deepEqual(embarquesCompatibles(distinta, pedidoEnCurso(distinta)), []);
+});
+
+test('Paquetería · Embarque de la misma ronda: C ve el 881 de Paqueterías de A; un pedido de otro cliente no', () => {
+  const s = fac('embarque-c-mismo-cliente');
+  const a881 = s.embarques.find((e) => e.id === '881');
+  assert.equal(a881.paqueteria, 'PAQUETERÍAS');
+  assert.equal(a881.rondaId, s.rondaId);
+  assert.deepEqual(embarquesCompatibles(s, pedidoEnCurso(s)).map((e) => e.id), ['881']);
+  // El mismo embarque, si fuera de otra ronda, ya no se ofrece.
+  const otra = { ...s, embarques: s.embarques.map((e) => (e.id === '881' ? { ...e, rondaId: 'G-480' } : e)) };
+  assert.deepEqual(embarquesCompatibles(otra, pedidoEnCurso(otra)), []);
+});
+
+test('Paquetería · Opciones de paquetería según la sucursal', () => {
+  assert.deepEqual(opcionesPaqueteria({ uber: true, bluego: true }), ['UBER', 'BLUEGO', 'PAQUETERÍAS']);
+  assert.deepEqual(opcionesPaqueteria({ uber: true, bluego: false }), ['UBER', 'PAQUETERÍAS']);
+  assert.deepEqual(opcionesPaqueteria({ uber: false, bluego: false }), ['PAQUETERÍAS']);
+  assert.equal(paqueteriaInicial(['UBER', 'PAQUETERÍAS']), null, 'sin preselección');
+  assert.equal(paqueteriaInicial(['PAQUETERÍAS']), 'PAQUETERÍAS', 'única opción ya elegida');
+  assert.deepEqual(serviciosEmbarque({ ...SIMULACION_INICIAL, consultaServiciosEmbarque: 'falla' }), { uber: false, bluego: false });
+  assert.deepEqual(serviciosEmbarque({ ...SIMULACION_INICIAL, operaBlueGo: false }), { uber: true, bluego: false });
 });
 
 test('Embarque de otro pedido de la ronda · C se agrega al 881 de A y la tarea termina', () => {

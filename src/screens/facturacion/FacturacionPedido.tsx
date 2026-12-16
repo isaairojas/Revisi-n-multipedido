@@ -52,8 +52,9 @@ import {
   type Embarque,
   type FacturacionState,
   type PedidoFacturacion,
+  opcionesPaqueteria,
 } from '../../domain/facturacion';
-import { fallaUnaVez, imprimeFactura, situacionEmpaque, type Simulacion } from '../../domain/simulacion';
+import { fallaUnaVez, imprimeFactura, serviciosEmbarque, situacionEmpaque, type Simulacion } from '../../domain/simulacion';
 import { sonar } from '../../domain/sonidos';
 import { EMPLEADO_FACTURA } from '../../mocks/facturacion';
 import { useStore, type ToastData } from '../../store/AppStore';
@@ -147,6 +148,8 @@ export function FacturacionPedido() {
   const terminado = pedido.estado === 'embarcado';
   // SDD ajustes · Impresión apagada por sucursal: sin selector de copias ni "Reimprimir".
   const imprime = imprimeFactura(simulacion);
+  // SDD paquetería · Opciones de paquetería del embarque nuevo (Uber y BlueGo donde la sucursal los opera).
+  const opciones = opcionesPaqueteria(serviciosEmbarque(simulacion));
   // En un pedido intermedio no hay "Regresar a tareas": el aviso de paso abre el siguiente.
   const esElUltimo = terminado && !pedidoEnCurso(facturacion);
 
@@ -496,15 +499,21 @@ export function FacturacionPedido() {
       {overlay?.k === 'nuevo' && (
         <NuevoEmbarqueModal
           hayActivos={overlay.hayActivos}
+          opciones={opciones}
           onCancel={() => setOverlay(overlay.hayActivos ? { k: 'eleccion' } : null)}
           onConfirm={crearEmbarque}
         />
       )}
       {overlay?.k === 'nuevoTraspaso' && (
-        <NuevoEmbarqueTraspasoModal onCancel={() => setOverlay(compatibles.length > 0 ? { k: 'eleccion' } : null)} onConfirm={() => crearEmbarque('', '')} />
+        <NuevoEmbarqueTraspasoModal
+          hayActivos={compatibles.length > 0}
+          opciones={opciones}
+          onCancel={() => setOverlay(compatibles.length > 0 ? { k: 'eleccion' } : null)}
+          onConfirm={crearEmbarque}
+        />
       )}
       {overlay?.k === 'selector' && (
-        <AgregarEmbarqueSelectorModal embarques={compatibles} onCancel={() => setOverlay({ k: 'eleccion' })} onConfirm={agregarAEmbarque} />
+        <AgregarEmbarqueSelectorModal embarques={compatibles} opciones={opciones} onCancel={() => setOverlay({ k: 'eleccion' })} onConfirm={agregarAEmbarque} />
       )}
       {overlay?.k === 'creado' && (
         <EmbarqueCreadoModal numero={overlay.embarqueId} traspaso={traspaso} onConfirm={() => despuesDelEmbarque(overlay.embarqueId)} />

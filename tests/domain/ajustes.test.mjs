@@ -44,9 +44,10 @@ test('Cambiar paquetería y comentario del embarque existente: reglas de comenta
   assert.equal(cambiosEmbarqueValidos(TI, '   ', true), false);
   assert.equal(cambiosEmbarqueValidos(TI, largo, true), false);
   assert.equal(cambiosEmbarqueValidos(TI, 'Entregar por andén 4', true), true);
-  // La paquetería es la del catálogo de "Crear un embarque nuevo".
-  assert.equal(cambiosEmbarqueValidos('ESTAFETA', 'Entregar por andén 2', false), true);
-  assert.equal(cambiosEmbarqueValidos('OTRA', 'Entregar por andén 2', false), false);
+  // SDD paquetería · Opciones al cambiar la paquetería del embarque existente: la que ya tiene o una de las tres.
+  assert.equal(cambiosEmbarqueValidos('PAQUETERÍAS', 'Entregar por andén 2', false), true);
+  assert.equal(cambiosEmbarqueValidos('ESTAFETA', 'Entregar por andén 2', false), false);
+  assert.equal(cambiosEmbarqueValidos('UBER', 'Entregar por andén 2', false, [TI, 'PAQUETERÍAS']), false, 'sin Uber en la sucursal');
 });
 
 test('Guardar los cambios del embarque al confirmar · Confirmar con cambios: el 880 guarda el comentario nuevo', () => {

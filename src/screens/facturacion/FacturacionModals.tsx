@@ -23,10 +23,10 @@ import { Button } from '@ds/components/atoms/Button/Button';
 import { FloatingLabelInput } from '@ds/components/molecules/FloatingLabelInput/FloatingLabelInput';
 import {
   MAX_COMENTARIO,
-  PAQUETERIAS,
   TEXTO_CAUSA,
   cambiosEmbarqueValidos,
   detalleDe,
+  paqueteriaInicial,
   rotuloDe,
   textoEmbarque,
   type AvisoEmpaque,
@@ -88,15 +88,19 @@ function Comentario({ valor, onCambiar }: { valor: string; onCambiar: (v: string
 /* ---------- Nuevo embarque — 6157:11984 ---------- */
 export function NuevoEmbarqueModal({
   hayActivos,
+  opciones,
   onCancel,
   onConfirm,
 }: {
   /** Se llegó desde "Agregar embarque" (sí hay activos): no se dice que no existen. */
   hayActivos: boolean;
+  /** SDD paquetería · Opciones de paquetería del embarque nuevo (Uber y BlueGo donde operan, Paqueterías siempre). */
+  opciones: string[];
   onCancel: () => void;
   onConfirm: (paqueteria: string, comentario: string) => void;
 }) {
-  const [paqueteria, setPaqueteria] = useState<string | null>(null);
+  // SDD paquetería · Sin preselección por la paquetería del pedido / Paqueterías como única opción.
+  const [paqueteria, setPaqueteria] = useState<string | null>(paqueteriaInicial(opciones));
   const [comentario, setComentario] = useState('');
   const listo = !!paqueteria && comentario.trim().length > 0;
   return (
@@ -107,7 +111,7 @@ export function NuevoEmbarqueModal({
           {!hayActivos && <p>No existe un embarque activo para este cliente.</p>}
           <p>¿Continuar con la creación de un nuevo embarque?</p>
         </div>
-        <Selector etiqueta="Paquetería" valor={paqueteria} opciones={PAQUETERIAS} onElegir={setPaqueteria} />
+        <Selector etiqueta="Paquetería" valor={paqueteria} opciones={opciones} onElegir={setPaqueteria} />
         <Comentario valor={comentario} onCambiar={setComentario} />
         <div className={styles.buttons}>
           <Button asset={grupo45} label="Cancelar" className={styles.flex1} onClick={onCancel} />
@@ -196,11 +200,14 @@ export type CambiosEmbarque = { paqueteria?: string; comentario?: string };
  */
 export function AgregarEmbarqueSelectorModal({
   embarques,
+  opciones,
   plural,
   onCancel,
   onConfirm,
 }: {
   embarques: Embarque[];
+  /** SDD paquetería · Opciones al cambiar la paquetería del embarque existente: solo las de la sucursal. */
+  opciones: string[];
   plural?: boolean;
   onCancel: () => void;
   onConfirm: (embarqueId: string, cambios: CambiosEmbarque) => void;
@@ -211,7 +218,9 @@ export function AgregarEmbarqueSelectorModal({
   const [comentario, setComentario] = useState(inicial?.comentario ?? '');
   const [editado, setEditado] = useState(false);
   const sel = embarques.find((e) => e.id === seleccion) ?? null;
-  const listo = !!sel && !!paqueteria && cambiosEmbarqueValidos(paqueteria, comentario, editado);
+  // Se puede dejar la que tiene (p. ej. transporte interno) o cambiarla a una de las opciones; una vez cambiada, el
+  // combo ya no ofrece transporte interno.
+  const listo = !!sel && !!paqueteria && cambiosEmbarqueValidos(paqueteria, comentario, editado, [sel.paqueteria, ...opciones]);
 
   const elegir = (texto: string) => {
     const e = embarques.find((x) => textoEmbarque(x) === texto) ?? null;
@@ -236,7 +245,7 @@ export function AgregarEmbarqueSelectorModal({
         <p className={styles.text}>Seleccione el embarque al que desea agregar {plural ? 'las facturas' : 'la factura'}:</p>
         <Selector etiqueta="Embarque" valor={sel ? textoEmbarque(sel) : null} opciones={embarques.map(textoEmbarque)} onElegir={elegir} />
         {/* Como en Figma, los dos campos se ven siempre; se llenan con los del embarque elegido y ya no son de solo lectura. */}
-        <Selector etiqueta="Paquetería" valor={paqueteria} opciones={PAQUETERIAS} onElegir={setPaqueteria} />
+        <Selector etiqueta="Paquetería" valor={paqueteria} opciones={opciones} onElegir={setPaqueteria} />
         <Comentario
           valor={comentario}
           onCambiar={(v) => {
@@ -320,19 +329,47 @@ export function TraspasoCreadoModal({ numero, onConfirm }: { numero: string; onC
   );
 }
 
-/* ---------- Embarque nuevo del traspaso local (embarque-traspaso · Crear un embarque nuevo para el traspaso) ---------- */
-export function NuevoEmbarqueTraspasoModal({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+/* ---------- Embarque nuevo del traspaso local (embarque-traspaso) ---------- */
+/**
+ * SDD 2026-12-10-paqueteria-tres-opciones-embarque-hh · embarque-traspaso · Captura del embarque nuevo del traspaso
+ * local (clarificaciones 1 y 7): ya no es transporte interno fijo; pide una de las opciones de paquetería (mismas reglas
+ * que el pedido) y un comentario obligatorio de hasta 50 caracteres.
+ */
+export function NuevoEmbarqueTraspasoModal({
+  hayActivos,
+  opciones,
+  onCancel,
+  onConfirm,
+}: {
+  /** Se llegó desde la elección (sí hay compatibles): no se dice que no existen. */
+  hayActivos: boolean;
+  opciones: string[];
+  onCancel: () => void;
+  onConfirm: (paqueteria: string, comentario: string) => void;
+}) {
+  const [paqueteria, setPaqueteria] = useState<string | null>(paqueteriaInicial(opciones));
+  const [comentario, setComentario] = useState('');
+  const listo = !!paqueteria && comentario.trim().length > 0;
   return (
     <ModalSheet icon={iconPlus} gap={10} doubleShadow>
       <div className={styles.col} style={{ gap: 16 }}>
         <ModalHeader title="Nuevo embarque" />
         <div className={styles.text}>
-          <p>No existe un embarque compatible para este traspaso.</p>
-          <p>¿Continuar con la creación de un nuevo embarque de transporte interno?</p>
+          {!hayActivos && <p>No existe un embarque compatible para este traspaso.</p>}
+          <p>¿Continuar con la creación de un nuevo embarque?</p>
         </div>
+        <Selector etiqueta="Paquetería" valor={paqueteria} opciones={opciones} onElegir={setPaqueteria} />
+        <Comentario valor={comentario} onCambiar={setComentario} />
         <div className={styles.buttons}>
           <Button asset={grupo45} label="Cancelar" className={styles.flex1} onClick={onCancel} />
-          <Button variant="success" icon="check" label="Aceptar" className={styles.flex1} onClick={onConfirm} />
+          <Button
+            variant="success"
+            icon="check"
+            label="Aceptar"
+            disabled={!listo}
+            className={styles.flex1}
+            onClick={() => listo && onConfirm(paqueteria!, comentario.trim())}
+          />
         </div>
       </div>
     </ModalSheet>
