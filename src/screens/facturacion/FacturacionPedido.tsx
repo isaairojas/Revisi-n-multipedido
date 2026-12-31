@@ -54,7 +54,7 @@ import {
   type PedidoFacturacion,
   opcionesPaqueteria,
 } from '../../domain/facturacion';
-import { fallaUnaVez, imprimeFactura, serviciosEmbarque, situacionEmpaque, type Simulacion } from '../../domain/simulacion';
+import { fallaConsultaServicios, fallaUnaVez, imprimeFactura, serviciosEmbarque, situacionEmpaque, type Simulacion } from '../../domain/simulacion';
 import { sonar } from '../../domain/sonidos';
 import { EMPLEADO_FACTURA } from '../../mocks/facturacion';
 import { useStore, type ToastData } from '../../store/AppStore';
@@ -69,6 +69,7 @@ import {
   FacturaSinTimbrarModal,
   NuevoEmbarqueModal,
   NuevoEmbarqueTraspasoModal,
+  OpcionesNoConsultadasModal,
   TraspasoCreadoModal,
   type AvisoPaso,
   type CambiosEmbarque,
@@ -84,6 +85,8 @@ type Overlay =
   | { k: 'eleccion' }
   | { k: 'nuevo'; hayActivos: boolean }
   | { k: 'nuevoTraspaso' }
+  /** No se pudo consultar qué opciones de paquetería tiene la sucursal: "Reintentar" vuelve a abrir la captura. */
+  | { k: 'opcionesFalla'; hayActivos: boolean }
   | { k: 'selector' }
   | { k: 'creado'; embarqueId: string }
   | { k: 'agregada'; embarqueId: string }
@@ -255,10 +258,19 @@ export function FacturacionPedido() {
   };
 
   /** Con embarques compatibles se elige; sin ellos, se crea uno nuevo. Ya ligado en Exodus Sucursales: "Tarea finalizada". */
+  /** Abre la captura del embarque nuevo; si no se pueden consultar las opciones de la sucursal, aviso con "Reintentar". */
+  const abrirNuevo = (hayActivos: boolean) => {
+    if (fallaConsultaServicios(simulacion)) {
+      sonar('error');
+      return setOverlay({ k: 'opcionesFalla', hayActivos });
+    }
+    setOverlay(traspaso ? { k: 'nuevoTraspaso' } : { k: 'nuevo', hayActivos });
+  };
+
   const continuarEmbarque = () => {
     if (alGenerar(pedido, sit, true).tipo === 'tarea-finalizada') return tareaFinalizada();
     if (compatibles.length > 0) return setOverlay({ k: 'eleccion' });
-    setOverlay(traspaso ? { k: 'nuevoTraspaso' } : { k: 'nuevo', hayActivos: false });
+    abrirNuevo(false);
   };
 
   /** La liga puede fallar la primera vez; se queda en el pedido para reintentar y no sale el aviso de paso. */
@@ -491,7 +503,7 @@ export function FacturacionPedido() {
         <AgregarEmbarqueEleccionModal
           cantidad={compatibles.length}
           traspaso={traspaso}
-          onNuevo={() => setOverlay(traspaso ? { k: 'nuevoTraspaso' } : { k: 'nuevo', hayActivos: true })}
+          onNuevo={() => abrirNuevo(true)}
           onAgregar={() => setOverlay({ k: 'selector' })}
           onCancel={() => setOverlay(null)}
         />
@@ -510,6 +522,12 @@ export function FacturacionPedido() {
           opciones={opciones}
           onCancel={() => setOverlay(compatibles.length > 0 ? { k: 'eleccion' } : null)}
           onConfirm={crearEmbarque}
+        />
+      )}
+      {overlay?.k === 'opcionesFalla' && (
+        <OpcionesNoConsultadasModal
+          onCerrar={() => setOverlay(overlay.hayActivos ? { k: 'eleccion' } : null)}
+          onReintentar={() => abrirNuevo(overlay.hayActivos)}
         />
       )}
       {overlay?.k === 'selector' && (

@@ -95,6 +95,7 @@ const CASOS_FINALIZAR: Caso[] = [
 /* ============ Revisión de la ronda · tarea 34 · SDD 2026-11-30-revision-multipedido-ronda ============ */
 const ACEPTA_TAREA = 'En Asignación de tareas toca ✓ (Aceptar).';
 const COMO_HOY = 'Cada pedido se revisa como hoy';
+const CORREGIR = 'Corregir un producto en la revisión de la ronda';
 const PEGA_1365800 = 'A solo le falta 1365800: pega su etiqueta de 1 pieza.';
 const FINALIZA = 'En "Finalizar revisión" toca ✓.';
 const CASOS_REVISION: Caso[] = [
@@ -136,15 +137,59 @@ const CASOS_REVISION: Caso[] = [
     propuesta: true,
   },
   {
-    id: 'rev-detalle',
+    id: 'rev-corregir',
     cambio: 'revision',
-    requisito: COMO_HOY,
-    escenario: 'Confirmar y cancelar la revisión desde el detalle',
+    requisito: CORREGIR,
+    escenario: 'Corregir un producto',
+    semilla: 'revision-discrepancias',
+    ruta: '/revision',
+    pasos: ['En A (1001), 0486600 lleva 8 de 11.', 'Toca la fila de 0486600 → "Corregir".', 'En "Corregir revisión" toca ✓.'],
+    esperado:
+      'El detalle muestra "Corregir" en lugar de "Cancelar revisión". La confirmación dice "¿Deseas regresar a 0 lo revisado de este producto?"; al aceptar, 0486600 regresa a 0 solo en A y se puede escanear de nuevo.',
+    propuesta: true,
+  },
+  {
+    id: 'rev-corregir-no-acepta',
+    cambio: 'revision',
+    requisito: CORREGIR,
+    escenario: 'El usuario no acepta la corrección',
+    semilla: 'revision-discrepancias',
+    ruta: '/revision',
+    pasos: ['Toca la fila de 0486600 (8 de 11) → "Corregir".', 'En "Corregir revisión" toca ✕.'],
+    esperado: 'Se cierra la confirmación y 0486600 sigue con 8 revisadas.',
+    propuesta: true,
+  },
+  {
+    id: 'rev-corregir-sin-piezas',
+    cambio: 'revision',
+    requisito: CORREGIR,
+    escenario: 'Producto sin piezas revisadas',
     semilla: 'revision',
     ruta: '/revision',
-    pasos: ['Toca la fila de 2389475 (simplificada) → "Confirmar revisión".', 'Toca otra vez 2389475 → "Cancelar revisión".', 'Toca la fila de 0486600 (sin revisar).'],
-    esperado:
-      '2389475 queda en 2 y luego regresa a 0. En 0486600 se ven "Surtido" y "Revisado" de solo lectura y "Cancelar revisión" inhabilitado.',
+    pasos: ['Toca la fila de 0486600 (sin revisar).'],
+    esperado: 'Se ven "Surtido" y "Revisado" de solo lectura, Revisado en 0, y no aparece "Corregir": solo "Regresar".',
+    propuesta: true,
+  },
+  {
+    id: 'rev-corregir-simplificado',
+    cambio: 'revision',
+    requisito: CORREGIR,
+    escenario: 'Corregir un producto simplificado',
+    semilla: 'revision-simplificada-confirmada',
+    ruta: '/revision',
+    pasos: ['En A, 1394010 (simplificada) tiene 4 confirmadas de 4.', 'Toca su fila → "Corregir" → ✓.', 'Deja el contador en 2 y toca "Confirmar revisión".'],
+    esperado: 'Al aceptar se reabre el contador con 4; al confirmar, 1394010 queda en 2 en A.',
+    propuesta: true,
+  },
+  {
+    id: 'rev-corregir-simplificado-sin-confirmar',
+    cambio: 'revision',
+    requisito: CORREGIR,
+    escenario: 'Corregir un producto simplificado sin confirmar',
+    semilla: 'revision-simplificada-confirmada',
+    ruta: '/revision',
+    pasos: ['Toca la fila de 1394010 (4 confirmadas) → "Corregir" → ✓.', 'Mueve el contador a 2 y toca "Regresar" sin confirmar.'],
+    esperado: '1394010 sigue en 4: lo guardado solo se sustituye al confirmar.',
     propuesta: true,
   },
   {
@@ -1655,8 +1700,39 @@ const CASOS_PAQUETERIA: Caso[] = [
     escenario: 'Consulta fallida',
     semilla: 'paqueteria-consulta-falla',
     ruta: '/facturacion',
-    pasos: ['La sucursal opera Uber y BlueGo, pero no se puede consultar.', 'Toca "Continuar a embarque".'],
-    esperado: 'Se toma como que no opera ninguno: solo aparece PAQUETERÍAS, ya elegida, y se puede crear el embarque.',
+    pasos: ['La sucursal opera Uber y BlueGo, pero la primera consulta falla.', 'Toca "Continuar a embarque".', 'Toca "Reintentar".'],
+    esperado:
+      'Sale un aviso de error con "Reintentar" (texto provisional): no se abre "Nuevo embarque", no aparece PAQUETERÍAS ya elegida y la tarea sigue pendiente. Al reintentar, la consulta responde y la lista muestra UBER, BLUEGO y PAQUETERÍAS.',
+    propuesta: true,
+  },
+  {
+    id: 'paq-uber-compatible',
+    cambio: 'paqueteria',
+    requisito: 'Embarque compatible solo de transporte interno',
+    escenario: 'Embarque de Uber del mismo cliente',
+    semilla: 'embarque-uber-mismo-cliente',
+    ruta: '/facturacion',
+    pasos: [
+      '48213 tiene, en la misma dirección, el 891 (Uber, creado en la HH para otro pedido) y el 888 (Paqueterías, de otra ronda). A está facturado.',
+      AGREGAR_EXISTENTE,
+    ],
+    esperado:
+      'Se ofrece el 891, que muestra UBER: Uber y BlueGo son transporte interno. El 888 no aparece. (En la spec es el 887; en la demo ese número ya se usa para otro caso).',
+    propuesta: true,
+  },
+  {
+    id: 'paq-cambiado-ronda',
+    cambio: 'paqueteria',
+    requisito: 'Embarque de transporte interno con la paquetería cambiada',
+    escenario: 'Segundo pedido de la ronda al embarque cambiado',
+    semilla: 'embarque-existente',
+    ruta: '/facturacion',
+    pasos: [
+      AGREGAR_EXISTENTE,
+      'Elige el 880 (de transporte interno), cambia la paquetería a PAQUETERÍAS y toca ✓ → ✓.',
+      'B ya se embarcó en Exodus Sucursales; sigue C (1003, mismo cliente y dirección). Toca "Generar factura" y luego "Continuar a embarque" → "Agregar existente".',
+    ],
+    esperado: 'En C, el 880 sigue apareciendo, ahora con PAQUETERÍAS: se le cambió la paquetería en la HH y se sigue ofreciendo.',
     propuesta: true,
   },
 ];

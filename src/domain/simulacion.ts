@@ -359,10 +359,15 @@ export const imprimeFactura = (s: Simulacion) => s.impresionFactura !== 'apagada
 
 /**
  * SDD paquetería · catalogo-bandera-sucursal · Uber y BlueGo por sucursal: qué servicios ofrece la HH en el embarque.
- * Si la consulta falla, ninguno (solo queda Paqueterías, ya elegida).
  */
-export const serviciosEmbarque = (s: Simulacion) =>
-  s.consultaServiciosEmbarque === 'falla' ? { uber: false, bluego: false } : { uber: s.operaUber, bluego: s.operaBlueGo };
+export const serviciosEmbarque = (s: Simulacion) => ({ uber: s.operaUber, bluego: s.operaBlueGo });
+
+/**
+ * SDD paquetería · Uber y BlueGo por sucursal (clarificación 13): si no se puede consultar qué opciones tiene la sucursal,
+ * la HH no las toma como apagadas: muestra el aviso con "Reintentar" y no crea el embarque. En la demo la consulta falla
+ * la primera vez que se abre la captura del embarque nuevo; al reintentar responde.
+ */
+export const fallaConsultaServicios = (s: Simulacion) => s.consultaServiciosEmbarque === 'falla' && fallaUnaVez('servicios-embarque');
 
 /** Lo que el servidor simulado sabe de cada pedido del empaque de la ronda. */
 export const situacionEmpaque = (s: Simulacion): SituacionEmpaque => ({

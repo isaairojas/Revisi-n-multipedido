@@ -2,17 +2,23 @@
 
 Demo web de la HandHeld para la ronda multipedido V2, **de la finalización del surtido al cierre de la tarea 35**:
 
-1. **Finalizar el surtido** de la ronda (último producto, avisos al finalizar, sacar un corporativo, promociones
-   incompletas, pedidos cancelados y fallas al guardar).
-2. **Revisión** (tarea 34): cada pedido de la ronda se revisa uno tras otro, en el orden del surtido (A, B, C).
-3. **Facturación y embarque** (tarea 35): cada pedido de cliente se factura y se embarca por separado; los traspasos no
-   se facturan.
+1. **Finalizar el surtido** de la ronda G-500, con sus tres pedidos ya surtidos.
+2. **Revisión** (tarea 34): cada pedido de la ronda se revisa uno tras otro, en el orden del surtido (A, B, C), con las
+   reglas de hoy. En el detalle de un producto, "Cancelar revisión" pasa a "Corregir", con confirmación.
+3. **Facturación y embarque** (tarea 35): cada pedido de cliente se factura y se embarca por separado; la petición de
+   traspaso genera su traspaso, sin factura.
+4. **Pedido dividido**: los pedidos de una división de factura se revisan juntos y se facturan y embarcan en un solo
+   paso.
+5. **Paquetería del embarque**: el embarque nuevo ofrece Uber, BlueGo y Paqueterías, según lo que opere la sucursal.
+   Como embarque existente solo se ofrecen los de transporte interno (Uber y BlueGo cuentan como transporte interno),
+   el de la misma ronda y el de transporte interno al que se le cambió la paquetería en la HH.
 
 El surtido (toma de tarea, escaneo, negar, corregir, imagen y familia) y el simulador del armado de la ronda están en la
 [demo de surtido multipedido](https://github.com/isaairojas/HH-Surtido-Multiorden).
 
-> La revisión, la facturación y el embarque son una **propuesta para validar con negocio**: todavía no tienen spec. La
-> finalización del surtido sigue las specs de surtido multipedido V2.
+> La demo sigue las specs de los cambios de revisión de la ronda, empaque de la ronda, pedido dividido, ajustes de
+> impresión y embarque, y paquetería con tres opciones, revisadas y aprobadas por Producto. Los textos que la spec no
+> fija son provisionales y se marcan así en el panel de escenarios. Si la demo y la spec no coinciden, manda la spec.
 
 ## Abrir la demo
 

@@ -75,6 +75,18 @@ test('Confirmar con cambios en la ronda: C, del mismo cliente, ve el 880 con el 
   assert.equal(embarquesCompatibles(s, c).find((e) => e.id === '880').comentario, 'Entregar por andén 4');
 });
 
+test('Paquetería · Embarque de transporte interno con la paquetería cambiada · Segundo pedido de la ronda al embarque cambiado', () => {
+  let s = facturacionReducer(fac('embarque-existente'), { type: 'ligarEmbarque', embarqueId: '880', paqueteria: 'PAQUETERÍAS' });
+  assert.equal(s.embarques.find((e) => e.id === '880').cambiadoEnHH, true);
+  s = { ...s, pedidos: s.pedidos.map((p) => (p.id === '1002' ? { ...p, estado: 'externo' } : p)) };
+  s = facturacionReducer(s, { type: 'facturar', timbrada: true });
+  const c = pedidoEnCurso(s);
+  assert.equal(c.id, '1003');
+  const e880 = embarquesCompatibles(s, c).find((e) => e.id === '880');
+  assert.ok(e880, 'el 880 se sigue ofreciendo aunque ya es de Paqueterías');
+  assert.equal(e880.paqueteria, 'PAQUETERÍAS');
+});
+
 test('Guardar los cambios · Cambiar la paquetería del existente la guarda al confirmar', () => {
   const s = facturacionReducer(fac('embarque-existente'), { type: 'ligarEmbarque', embarqueId: '880', paqueteria: 'ESTAFETA' });
   const e = s.embarques.find((x) => x.id === '880');

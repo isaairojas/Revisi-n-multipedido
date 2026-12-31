@@ -42,7 +42,7 @@ import {
   type FacturacionState,
   opcionesPaqueteria,
 } from '../../domain/facturacion';
-import { fallaUnaVez, imprimeFactura, serviciosEmbarque, situacionEmpaque } from '../../domain/simulacion';
+import { fallaConsultaServicios, fallaUnaVez, imprimeFactura, serviciosEmbarque, situacionEmpaque } from '../../domain/simulacion';
 import { sonar } from '../../domain/sonidos';
 import { EMPLEADO_FACTURA } from '../../mocks/facturacion';
 import { useStore } from '../../store/AppStore';
@@ -53,6 +53,7 @@ import {
   FacturaAgregadaModal,
   FacturaSinTimbrarModal,
   NuevoEmbarqueModal,
+  OpcionesNoConsultadasModal,
   type CambiosEmbarque,
 } from './FacturacionModals';
 import { TOAST_ERROR_FACTURA, toastImpresion } from './FacturacionPedido';
@@ -63,6 +64,8 @@ type Overlay =
   | { k: 'sinTimbrar'; folios: string[]; idx: number; generadas: number }
   | { k: 'eleccion' }
   | { k: 'nuevo'; hayActivos: boolean }
+  /** No se pudo consultar qué opciones de paquetería tiene la sucursal: "Reintentar" vuelve a abrir la captura. */
+  | { k: 'opcionesFalla'; hayActivos: boolean }
   | { k: 'selector' }
   | { k: 'creado'; embarqueId: string }
   | { k: 'agregada'; embarqueId: string };
@@ -140,7 +143,15 @@ export function FacturacionDivision() {
   };
 
   /** Con embarques compatibles se elige; sin ellos, se crea uno nuevo. */
-  const continuarEmbarque = () => setOverlay(compatibles.length > 0 ? { k: 'eleccion' } : { k: 'nuevo', hayActivos: false });
+  /** Abre la captura del embarque nuevo; si no se pueden consultar las opciones de la sucursal, aviso con "Reintentar". */
+  const abrirNuevo = (hayActivos: boolean) => {
+    if (fallaConsultaServicios(simulacion)) {
+      sonar('error');
+      return setOverlay({ k: 'opcionesFalla', hayActivos });
+    }
+    setOverlay({ k: 'nuevo', hayActivos });
+  };
+  const continuarEmbarque = () => (compatibles.length > 0 ? setOverlay({ k: 'eleccion' }) : abrirNuevo(false));
 
   /** SDD división · Cierre de la tarea… · "Falla al ligar las facturas": error y la tarea sigue pendiente. */
   const fallaLiga = () => {
@@ -310,13 +321,19 @@ export function FacturacionDivision() {
         <AgregarEmbarqueEleccionModal
           cantidad={compatibles.length}
           plural
-          onNuevo={() => setOverlay({ k: 'nuevo', hayActivos: true })}
+          onNuevo={() => abrirNuevo(true)}
           onAgregar={() => setOverlay({ k: 'selector' })}
           onCancel={() => setOverlay(null)}
         />
       )}
       {overlay?.k === 'nuevo' && (
         <NuevoEmbarqueModal hayActivos={overlay.hayActivos} opciones={opciones} onCancel={() => setOverlay(overlay.hayActivos ? { k: 'eleccion' } : null)} onConfirm={crearEmbarque} />
+      )}
+      {overlay?.k === 'opcionesFalla' && (
+        <OpcionesNoConsultadasModal
+          onCerrar={() => setOverlay(overlay.hayActivos ? { k: 'eleccion' } : null)}
+          onReintentar={() => abrirNuevo(overlay.hayActivos)}
+        />
       )}
       {overlay?.k === 'selector' && (
         <AgregarEmbarqueSelectorModal embarques={compatibles} opciones={opciones} plural onCancel={() => setOverlay({ k: 'eleccion' })} onConfirm={agregarAEmbarque} />

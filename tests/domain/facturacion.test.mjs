@@ -24,7 +24,7 @@ import {
   paqueteriaInicial,
 } from '../../src/domain/facturacion.ts';
 import { revisionReducer } from '../../src/domain/revision.ts';
-import { SIMULACION_INICIAL, empaqueEnHH, serviciosEmbarque, situacionEmpaque } from '../../src/domain/simulacion.ts';
+import { SIMULACION_INICIAL, empaqueEnHH, fallaConsultaServicios, serviciosEmbarque, situacionEmpaque } from '../../src/domain/simulacion.ts';
 import { FACTURACION_BASE, PRECIOS, datosFactura } from '../../src/mocks/facturacion.ts';
 import { ESCENARIOS } from '../../src/navigation/escenarios.ts';
 
@@ -256,8 +256,24 @@ test('Paquetería · Opciones de paquetería según la sucursal', () => {
   assert.deepEqual(opcionesPaqueteria({ uber: false, bluego: false }), ['PAQUETERÍAS']);
   assert.equal(paqueteriaInicial(['UBER', 'PAQUETERÍAS']), null, 'sin preselección');
   assert.equal(paqueteriaInicial(['PAQUETERÍAS']), 'PAQUETERÍAS', 'única opción ya elegida');
-  assert.deepEqual(serviciosEmbarque({ ...SIMULACION_INICIAL, consultaServiciosEmbarque: 'falla' }), { uber: false, bluego: false });
   assert.deepEqual(serviciosEmbarque({ ...SIMULACION_INICIAL, operaBlueGo: false }), { uber: true, bluego: false });
+});
+
+test('Paquetería · Uber y BlueGo por sucursal · Consulta fallida: no se toman como apagadas, aviso con "Reintentar"', () => {
+  const s = { ...SIMULACION_INICIAL, consultaServiciosEmbarque: 'falla' };
+  // Las opciones siguen siendo las de la sucursal; lo que falla es la consulta, una vez, y al reintentar responde.
+  assert.deepEqual(serviciosEmbarque(s), { uber: true, bluego: true });
+  assert.equal(fallaConsultaServicios(s), true, 'la primera vez falla: aviso con "Reintentar" y sin embarque');
+  assert.equal(fallaConsultaServicios(s), false, 'al reintentar responde');
+  assert.equal(fallaConsultaServicios(SIMULACION_INICIAL), false);
+});
+
+test('Paquetería · Embarque compatible solo de transporte interno · Embarque de Uber del mismo cliente', () => {
+  const s = fac('embarque-uber-mismo-cliente');
+  // El 891 es de Uber (transporte interno); el 888, de Paqueterías de otra ronda, no se ofrece.
+  assert.deepEqual(embarquesCompatibles(s, pedidoEnCurso(s)).map((e) => e.id), ['891']);
+  const bluego = { ...s, embarques: s.embarques.map((e) => (e.id === '891' ? { ...e, paqueteria: 'BLUEGO' } : e)) };
+  assert.deepEqual(embarquesCompatibles(bluego, pedidoEnCurso(bluego)).map((e) => e.id), ['891'], 'BlueGo también');
 });
 
 test('Embarque de otro pedido de la ronda · C se agrega al 881 de A y la tarea termina', () => {

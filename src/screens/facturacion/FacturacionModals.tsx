@@ -34,6 +34,7 @@ import {
   type PedidoFacturacion,
 } from '../../domain/facturacion';
 import { AvisoRondaModal, type Destino } from '../revision/ContinuaCon';
+import { AvisoModal, TextoAviso } from '../surtido/overlays/Avisos';
 import styles from './FacturacionModals.module.css';
 
 const ICONO = '-2.84% -2.27% -0.56% -1.14%';
@@ -430,4 +431,25 @@ export function AvisoEmpaqueModal({ aviso, siguiente, onContinuar }: { aviso: Av
       );
     }
   }
+}
+
+/* ---------- Opciones de paquetería que no se pueden consultar ---------- */
+
+/**
+ * SDD paquetería · Uber y BlueGo por sucursal / No se puede saber si la sucursal opera Uber o BlueGo (clarificación 13):
+ * aviso con "Reintentar"; no se crea el embarque y la tarea sigue pendiente. Texto provisional: la spec no lo fija.
+ */
+export function OpcionesNoConsultadasModal({ onCerrar, onReintentar }: { onCerrar: () => void; onReintentar: () => void }) {
+  return (
+    <AvisoModal
+      titulo="Se produjo un error"
+      tipo="reloj"
+      botones={[
+        { label: 'Cancelar', variante: 'error', onClick: onCerrar },
+        { label: 'Reintentar', variante: 'success', onClick: onReintentar },
+      ]}
+    >
+      <TextoAviso>No fue posible consultar las opciones de paquetería. Por favor, vuelve a intentarlo.</TextoAviso>
+    </AvisoModal>
+  );
 }

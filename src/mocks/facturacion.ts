@@ -122,6 +122,12 @@ export const EMBARQUE_PAQUETERIAS_OTRA_RONDA: Embarque = {
   rondaId: 'G-480',
 };
 export const EMBARQUE_ESTAFETA: Embarque = { ...EMBARQUE_885, id: '889', paqueteria: 'ESTAFETA', comentario: 'Recibe compras', fecha: '2026-12-02 11:30' };
+/**
+ * SDD paquetería · Embarque compatible solo de transporte interno (clarificación 18): el 891 es de Uber, creado en la HH
+ * para otro pedido de 48213 en la misma dirección, abierto; Uber es transporte interno, así que se ofrece (en la spec es
+ * el 887, que la demo ya usa para el comentario largo).
+ */
+export const EMBARQUE_UBER: Embarque = { ...EMBARQUE_885, id: '891', paqueteria: 'UBER', comentario: 'Recibe almacén general', fecha: '2026-12-02 10:15' };
 /** Embarque compatible creado en Exodus Sucursales sin comentario (clarificación 4 de ajustes). */
 export const EMBARQUE_SIN_COMENTARIO: Embarque = { ...EMBARQUE_880, id: '886', comentario: '', fecha: '2026-12-02 09:10' };
 /** Embarque compatible con un comentario de más de 50 caracteres (clarificación 4 de ajustes). */

@@ -46,6 +46,12 @@ export type Embarque = {
    * embarques creados en la misma ronda se ofrecen a sus demás pedidos aunque no sean de transporte interno.
    */
   rondaId?: string;
+  /**
+   * SDD paquetería · Embarque de transporte interno con la paquetería cambiada (clarificaciones 14 y 16): era de
+   * transporte interno y en la HH se le cambió la paquetería a una de las tres opciones. Se sigue ofreciendo como
+   * compatible, en la ronda y fuera de ella.
+   */
+  cambiadoEnHH?: boolean;
 };
 
 export type TipoEmpaque = 'cliente' | 'traspaso';
@@ -108,6 +114,15 @@ export const BLUEGO = 'BLUEGO';
 export const PAQUETERIAS_OPCION = 'PAQUETERÍAS';
 /** Las tres opciones, en el orden en que se muestran. */
 export const OPCIONES_PAQUETERIA = [UBER, BLUEGO, PAQUETERIAS_OPCION];
+
+/**
+ * SDD paquetería · Embarque compatible solo de transporte interno (clarificaciones 10 y 18): Uber y BlueGo son, en Exodus
+ * Sucursales, modos de entrega de transporte interno; un embarque de Uber o de BlueGo se ofrece como uno de transporte
+ * interno. También el de transporte interno al que la HH le cambió la paquetería. Los de Paqueterías o de una paquetería
+ * concreta no.
+ */
+export const comoTransporteInterno = (e: Embarque) =>
+  e.paqueteria === TRANSPORTE_INTERNO || e.paqueteria === UBER || e.paqueteria === BLUEGO || !!e.cambiadoEnHH;
 
 /** Qué servicios opera la sucursal (catalogo-bandera-sucursal · Uber y BlueGo por sucursal). */
 export type ServiciosSucursal = { uber: boolean; bluego: boolean };
@@ -268,20 +283,21 @@ export const detalleDe = (p: PedidoFacturacion) => (p.tipo === 'traspaso' ? `Suc
 /**
  * Embarques compatibles (embarque-pedido de `2026-10-27-empacar-pedido`, vocabulario; SDD empaque · Embarque de otro
  * pedido de la ronda): activos, del mismo cliente y la misma dirección de entrega, y de transporte interno.
- * SDD paquetería · Embarque compatible solo de transporte interno (clarificación 10): los de Uber, BlueGo, Paqueterías o
- * una paquetería concreta no se ofrecen, salvo "Embarque de la misma ronda" (clarificación 11): el que la HH creó para
- * otro pedido de esta misma ronda. Para un traspaso local (`embarque-traspaso`): solo de transporte interno y con
- * traspasos, sin importar el destino (Embarque compatible del traspaso solo de transporte interno).
+ * SDD paquetería · Embarque compatible solo de transporte interno (clarificaciones 10 y 18): se ofrecen los de transporte
+ * interno, incluidos Uber y BlueGo, y el de transporte interno con la paquetería cambiada en la HH (clarificación 14);
+ * los de Paqueterías o de una paquetería concreta no, salvo "Embarque de la misma ronda" (clarificación 11): el que la HH
+ * creó para otro pedido de esta misma ronda. Para un traspaso local (`embarque-traspaso`): con la misma regla y con
+ * traspasos, sin importar el destino (Embarque compatible del traspaso solo de transporte interno, clarificación 16).
  */
 export function embarquesCompatibles(s: FacturacionState, p: PedidoFacturacion): Embarque[] {
-  if (p.tipo === 'traspaso') return s.embarques.filter((e) => e.paqueteria === TRANSPORTE_INTERNO && e.conTraspasos).sort(porCreacion);
+  if (p.tipo === 'traspaso') return s.embarques.filter((e) => comoTransporteInterno(e) && e.conTraspasos).sort(porCreacion);
   const deLaRonda = (e: Embarque) => !s.division && !!e.rondaId && e.rondaId === s.rondaId;
   return s.embarques
     .filter(
       (e) =>
         e.clienteId === p.cliente.id &&
         e.direccionId === p.datos.direccionEntrega.id &&
-        (e.paqueteria === TRANSPORTE_INTERNO || deLaRonda(e)),
+        (comoTransporteInterno(e) || deLaRonda(e)),
     )
     .sort(porCreacion);
 }
@@ -546,11 +562,15 @@ function enCurso(s: FacturacionState, fn: (p: PedidoFacturacion) => PedidoFactur
 
 const tieneDocumento = (p: PedidoFacturacion) => (p.tipo === 'traspaso' ? !!p.traspaso : !!p.factura);
 
-/** Paquetería y comentario que se guardan en el embarque al confirmar (si vienen). */
+/**
+ * Paquetería y comentario que se guardan en el embarque al confirmar (si vienen). Si era de transporte interno y se le
+ * cambió la paquetería, queda marcado (SDD paquetería · Embarque de transporte interno con la paquetería cambiada).
+ */
 const conCambios = (e: Embarque, a: { paqueteria?: string; comentario?: string }): Embarque => ({
   ...e,
   paqueteria: a.paqueteria ?? e.paqueteria,
   comentario: a.comentario ?? e.comentario,
+  ...(e.paqueteria === TRANSPORTE_INTERNO && a.paqueteria && a.paqueteria !== TRANSPORTE_INTERNO ? { cambiadoEnHH: true } : {}),
 });
 
 export function facturacionReducer(s: FacturacionState, a: FacturacionAction): FacturacionState {

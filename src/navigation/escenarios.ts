@@ -20,6 +20,7 @@ import {
   EMBARQUE_SIN_COMENTARIO,
   EMBARQUE_ESTAFETA,
   EMBARQUE_PAQUETERIAS_OTRA_RONDA,
+  EMBARQUE_UBER,
   FACTURACION_BASE,
   FACTURACION_BASE_DIVISION,
   PRECIOS,
@@ -275,6 +276,8 @@ const ESCENARIOS_REVISION: Record<string, Semilla> = {
     revisionDe(retocar(rondaSurtida(), { 0: sinPromocion }), { 0: revisadoMenos({ '0486600': 8, '1365800': 0 }) }),
     'revision',
   ),
+  // SDD revisión · Corregir un producto en la revisión de la ronda: en A, 1394010 (simplificada) con 4 confirmadas de 4.
+  'revision-simplificada-confirmada': revision(revisionDe(rondaSurtida(), { 0: revisadoSolo({ '1394010': 4 }) }), 'revision'),
   // El Kit afinación de A (0486600 + 2389475) con 0486600 en 5 de 11.
   'revision-promocion': revision(revisionDe(rondaSurtida(), { 0: revisadoMenos({ '0486600': 5 }) }), 'revision'),
   // B corporativo con orden de compra, con 2 de 5 de 0486600 revisadas; A ya revisado.
@@ -397,6 +400,9 @@ const ESCENARIOS_FACTURACION: Record<string, Semilla> = {
   // SDD paquetería: 48213 tiene el 888 (Paqueterías, de otra ronda) y el 889 (Estafeta, de Exodus Sucursales) en la
   // misma dirección; A facturada: ninguno se ofrece y sale "Nuevo embarque".
   'embarque-paqueteria-distinta': fac(facturar(facturacionDe([EMBARQUE_PAQUETERIAS_OTRA_RONDA, EMBARQUE_ESTAFETA])), 'facturacion'),
+  // SDD paquetería: 48213 tiene el 891 (Uber, creado en la HH para otro pedido) y el 888 (Paqueterías, de otra ronda) en
+  // la misma dirección; A facturada: solo se ofrece el 891, porque Uber es transporte interno.
+  'embarque-uber-mismo-cliente': fac(facturar(facturacionDe([EMBARQUE_PAQUETERIAS_OTRA_RONDA, EMBARQUE_UBER])), 'facturacion'),
   // La liga de A al embarque falla la primera vez.
   'embarque-falla-ligar': fac(facturar(facturacionDe()), 'facturacion', { fallaLigarEmbarque: '1001' }),
   // A embarcado y B facturado sin embarque: al retomar desde Tareas se abre B en "Continuar a embarque".
